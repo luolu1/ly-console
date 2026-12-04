@@ -1,0 +1,163 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（不含 v 前缀），留空则使用 tag 或 dev'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            cc: x86_64-linux-gnu-gcc
+            gcc_pkg: gcc-x86-64-linux-gnu
+          - arch: arm64
+            cc: aarch64-linux-gnu-gcc
+            gcc_pkg: gcc-aarch64-linux-gnu
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install cross compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ${{ matrix.gcc_pkg }} libc6-dev-${{ matrix.arch }}-cross
+
+      - name: Build frontend
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ -n "${{ github.event.inputs.version }}" ]]; then
+            V="${{ github.event.inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            V="${GITHUB_REF#refs/tags/v}"
+          else
+            V="dev"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: $V"
+
+      - name: Build package
+        run: |
+          chmod +x build.sh
+          ./build.sh --arch ${{ matrix.arch }} --skip-web -v "${{ steps.ver.outputs.version }}"
+
+      - name: Verify static linkage
+        run: |
+          mkdir -p /tmp/chk
+          tar -xzf release/ly-cloud-linux-${{ matrix.arch }}.tar.gz -C /tmp/chk
+          BIN=/tmp/chk/ly-cloud-linux-${{ matrix.arch }}/ly-cloud
+          if ldd "$BIN" 2>&1 | grep -q "not a dynamic executable"; then
+            echo "静态链接校验通过"
+          else
+            echo "构建产物不是静态链接" >&2
+            ldd "$BIN" || true
+            exit 1
+          fi
+          cat /tmp/chk/ly-cloud-linux-${{ matrix.arch }}/VERSION
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ly-cloud-linux-${{ matrix.arch }}
+          path: release/ly-cloud-linux-${{ matrix.arch }}.tar.gz
+          retention-days: 7
+
+  publish:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lh artifacts
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ -n "${{ github.event.inputs.version }}" ]]; then
+            V="${{ github.event.inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            V="${GITHUB_REF#refs/tags/v}"
+          else
+            V="dev"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release notes
+        run: |
+          if [[ -f Releases.md ]]; then
+            awk '/^## /{c++} c<2' Releases.md > /tmp/notes.md
+          else
+            echo "ly-cloud 发行版本" > /tmp/notes.md
+          fi
+          {
+            echo ""
+            echo "### 安装包"
+            echo ""
+            for f in artifacts/*.tar.gz; do
+              echo "- \`$(basename "$f")\`（$(du -h "$f" | cut -f1)）"
+            done
+            echo ""
+            echo "### 一键安装"
+            echo ""
+            echo '```bash'
+            echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | sudo bash"
+            echo '```'
+          } >> /tmp/notes.md
+          cat /tmp/notes.md
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ly-cloud ${{ steps.ver.outputs.tag }}
+          body_path: /tmp/notes.md
+          draft: false
+          prerelease: false
+          files: artifacts/*.tar.gz
+          fail_on_unmatched_files: true

@@ -1,0 +1,500 @@
+package migration
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"ly_console/model"
+	"ly_console/service"
+	"ly_console/service/vm_xml"
+	"ly_console/utils"
+)
+
+var (
+	vmMigrationNVRAMTemplateAttr = regexp.MustCompile(`\s+template=['"][^'"]+['"]`)
+	vmMigrationNVRAMTemplateFmt  = regexp.MustCompile(`\s+templateFormat=['"][^'"]+['"]`)
+	vmMigrationNVRAMFormatAttr   = regexp.MustCompile(`\s+format=['"][^'"]+['"]`)
+	vmMigrationNVRAMTag          = regexp.MustCompile(`(?s)<nvram\b[^>]*(?:/>|>.*?</nvram>)`)
+
+	// CDROM 光驱媒体处理：迁移时目标节点可能没有源节点的 ISO 文件（安装介质、virtio-win 等），
+	// 若目标 XML 仍保留 <source file='...iso'/>，libvirt 在 prepare 阶段会因无法打开该文件而失败
+	// （Cannot access storage file ... No such file or directory）。
+	vmMigrationCDROMDiskTag = regexp.MustCompile(`(?s)<disk\b[^>]*device=['"]cdrom['"][^>]*>.*?</disk>`)
+	vmMigrationSourceTag    = regexp.MustCompile(`(?s)\s*<source\b[^>]*(?:/>|>.*?</source>)`)
+	vmMigrationSourceFile   = regexp.MustCompile(`file=['"]([^'"]+)['"]`)
+)
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func ExecuteVMMigration(ctx context.Context, params VMMigrationTaskParams, progress func(int, string)) (*MigrationAdoptResult, error) {
+	if progress == nil {
+		progress = func(int, string) {}
+	}
+	var preview *VMMigrationPreview
+	if strings.TrimSpace(params.PreviewID) != "" {
+		progress(5, "正在读取迁移预检结果...")
+		cachedPreview, err := loadMigrationPreview(params.PreviewID)
+		if err != nil {
+			return nil, err
+		}
+		if !cachedPreview.Allowed {
+			return nil, fmt.Errorf("迁移预检未通过: %s", strings.Join(cachedPreview.Blockers, "；"))
+		}
+		if err := validateCachedPreviewForExecution(cachedPreview, params); err != nil {
+			return nil, err
+		}
+		preview = cachedPreview
+	} else {
+		progress(5, "正在生成迁移执行计划...")
+		builtPreview, err := BuildVMMigrationPreview(params.VMName, VMMigrationRequest{
+			NodeID:                params.NodeID,
+			Mode:                  params.Mode,
+			SkipPrecheck:          params.SkipPrecheck,
+			TargetStoragePoolID:   params.TargetStoragePoolID,
+			DiskStorageTargets:    params.DiskStorageTargets,
+			TargetSwitchID:        params.TargetSwitchID,
+			TargetSecurityGroupID: params.TargetSecurityGroupID,
+			EnableCPUThrottle:     params.EnableCPUThrottle,
+			CPUThrottlePercent:    params.CPUThrottlePercent,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !builtPreview.Allowed {
+			return nil, fmt.Errorf("迁移执行计划未通过: %s", strings.Join(builtPreview.Blockers, "；"))
+		}
+		preview = builtPreview
+	}
+	node, err := service.GetHostNode(preview.Node.ID)
+	if err != nil {
+		return nil, err
+	}
+	progress(18, "正在导出虚拟机 XML...")
+	xmlText := utils.ExecCommand("virsh", "dumpxml", preview.VMName).Stdout
+	if strings.TrimSpace(xmlText) == "" {
+		return nil, fmt.Errorf("导出虚拟机 XML 失败")
+	}
+	xmlText = applyMigrationDiskPathsToXML(xmlText, preview.Disks)
+	if preview.Mode == MigrationModeCold {
+		if err := executeColdMigration(ctx, *node, preview, xmlText, progress); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := executeLiveMigration(ctx, *node, preview, params.EnableCPUThrottle, params.CPUThrottlePercent, progress); err != nil {
+			return nil, err
+		}
+	}
+	progress(82, "正在让目标面板接管虚拟机...")
+	adoptReq := buildAdoptRequest(preview)
+	var adoptResult MigrationAdoptResult
+	if _, err := service.CallNodeAPI(*node, "POST", "/api/migration/adopt-vm", adoptReq, &adoptResult); err != nil {
+		return nil, err
+	}
+	if len(preview.Warnings) > 0 {
+		adoptResult.Warnings = append(preview.Warnings, adoptResult.Warnings...)
+	}
+	progress(100, "虚拟机迁移完成，源节点副本已保留")
+	return &adoptResult, nil
+}
+
+// ensureMigratedVMNVRAM 确保迁移后的虚拟机 NVRAM 文件存在。
+func ensureMigratedVMNVRAM(vmName string) error {
+	xmlResult := utils.ExecCommand("virsh", "dumpxml", vmName, "--inactive")
+	if xmlResult.Error != nil {
+		return fmt.Errorf("获取虚拟机 XML 失败: %s", xmlResult.Stderr)
+	}
+	bootType := vm_xml.ParseVMBootTypeFromDomainXML(xmlResult.Stdout)
+	if err := vm_xml.EnsureVMUEFINVRAMFile(vmName, xmlResult.Stdout, bootType); err != nil {
+		return fmt.Errorf("创建 UEFI NVRAM 文件失败: %w", err)
+	}
+	return nil
+}
+
+func executeColdMigration(ctx context.Context, node model.HostNode, preview *VMMigrationPreview, xmlText string, progress func(int, string)) error {
+	for i, disk := range preview.Disks {
+		progress(25+(i*30)/maxInt(1, len(preview.Disks)), "正在复制磁盘 overlay: "+filepath.Base(disk.SourcePath))
+		if _, err := service.RemoteSSHCommand(ctx, node, "test ! -e "+utils.ShellSingleQuote(disk.TargetPath), 30*time.Second); err != nil {
+			return fmt.Errorf("目标磁盘已存在或无法访问: %s", disk.TargetPath)
+		}
+		if err := service.RemoteRsyncFileWithoutTimeout(ctx, node, disk.SourcePath, disk.TargetPath); err != nil {
+			return fmt.Errorf("复制磁盘 %s 失败: %w", disk.SourcePath, err)
+		}
+		_, _ = service.RemoteSSHCommand(ctx, node, "chown libvirt-qemu:kvm "+utils.ShellSingleQuote(disk.TargetPath)+" || true", 30*time.Second)
+	}
+	progress(62, "正在复制并定义虚拟机 XML...")
+	// 弹出目标节点缺失的光驱 ISO 介质，避免目标 define/启动时无法打开存储文件
+	xmlText, cdromWarnings := ejectMissingCDROMMediaForTarget(node, xmlText)
+	preview.Warnings = append(preview.Warnings, cdromWarnings...)
+	targetXML := "/tmp/kvm-migrate-" + preview.VMName + ".xml"
+	if err := service.WriteRemoteFile(ctx, node, xmlText, targetXML, 30*time.Second); err != nil {
+		return err
+	}
+	if _, err := service.RemoteSSHCommand(ctx, node, "virsh define "+utils.ShellSingleQuote(targetXML), 60*time.Second); err != nil {
+		return fmt.Errorf("目标节点定义 VM 失败: %w", err)
+	}
+	return nil
+}
+
+func executeLiveMigration(ctx context.Context, node model.HostNode, preview *VMMigrationPreview, enableCPUThrottle bool, cpuThrottlePercent int, progress func(int, string)) error {
+	progress(32, "正在评估热迁移线路与脏页速率...")
+	assessment, err := AssessLiveMigration(ctx, node, preview.VMName, enableCPUThrottle, cpuThrottlePercent)
+	if err != nil {
+		return err
+	}
+	preview.LiveAssessment = assessment
+	preview.Warnings = append(preview.Warnings, assessment.Warnings...)
+	if !assessment.Allowed {
+		return fmt.Errorf("%s", assessment.BlockReason)
+	}
+	var cpuRestore *migrationCPUThrottleRestore
+	if assessment.CPUThrottleEnabled {
+		progress(34, fmt.Sprintf("正在限制 VM CPU 使用率为 %d%% 以降低脏页生成...", assessment.CPUThrottlePercent))
+		cpuRestore, err = applyMigrationCPUThrottle(preview.VMName, assessment.CPUThrottlePercent)
+		if err != nil {
+			return fmt.Errorf("设置迁移 CPU 限制失败: %w", err)
+		}
+		defer func() {
+			if restoreErr := cpuRestore.Restore(ctx, node, preview.VMName); restoreErr != nil {
+				preview.Warnings = append(preview.Warnings, "迁移后恢复 CPU 限制失败: "+restoreErr.Error())
+			}
+		}()
+	}
+	progress(36, "正在准备热迁移 SSH 信任...")
+	if err := service.EnsureDefaultSSHKeyTrusted(ctx, node); err != nil {
+		return fmt.Errorf("准备热迁移 SSH 信任失败: %w", err)
+	}
+	progress(40, "正在准备热迁移目标磁盘...")
+	createdTargets, err := prepareLiveMigrationTargets(ctx, node, preview)
+	if err != nil {
+		return err
+	}
+	cleanupTargets := true
+	defer func() {
+		if cleanupTargets && len(createdTargets) > 0 {
+			cleanupLiveMigrationTargets(ctx, node, createdTargets)
+		}
+	}()
+
+	progress(43, "正在准备热迁移目标 NVRAM...")
+	vmXML := utils.ExecCommand("virsh", "dumpxml", preview.VMName).Stdout
+	vmXML = applyMigrationDiskPathsToXML(vmXML, preview.Disks)
+	nvramPath, vmXML, err := prepareMigrationNVRAMOnTarget(ctx, node, vmXML)
+	if err != nil {
+		return err
+	}
+	if nvramPath != "" {
+		createdTargets = append(createdTargets, nvramPath)
+	}
+
+	// 弹出目标节点缺失的光驱 ISO 介质，避免 libvirt prepare 阶段无法打开存储文件而失败。
+	// 仅移除 <source>，保留光驱设备/地址，保持 live 迁移设备 ABI 兼容。
+	vmXML, cdromWarnings := ejectMissingCDROMMediaForTarget(node, vmXML)
+	preview.Warnings = append(preview.Warnings, cdromWarnings...)
+
+	progress(46, "正在执行热迁移...")
+	sshURI := fmt.Sprintf("qemu+ssh://%s@%s/system", node.SSHUser, node.SSHHost)
+	localXML := filepath.Join("/tmp", "kvm-migrate-"+preview.VMName+"-live.xml")
+	if err := writeLocalFile(localXML, vmXML); err != nil {
+		return fmt.Errorf("写入热迁移目标 XML 失败: %w", err)
+	}
+	migrateHost := migrationURIHost(node.SSHHost)
+	cmd := fmt.Sprintf("virsh migrate --live --persistent --copy-storage-inc --verbose --xml %s --migrateuri %s --disks-uri %s %s %s",
+		utils.ShellSingleQuote(localXML),
+		utils.ShellSingleQuote("tcp://"+migrateHost),
+		utils.ShellSingleQuote("tcp://"+migrateHost),
+		utils.ShellSingleQuote(preview.VMName),
+		utils.ShellSingleQuote(sshURI))
+	result := utils.ExecShellContext(ctx, cmd)
+	if result.Error != nil {
+		return fmt.Errorf("热迁移失败: %s", firstNonEmpty(result.Stderr, result.Error.Error()))
+	}
+	cleanupTargets = false
+	return nil
+}
+
+// ejectMissingCDROMMediaForTarget 处理目标 XML 中的 CDROM 光驱媒体。
+//
+// 迁移只复制 device='disk' 的真实磁盘（--copy-storage-inc），CDROM 挂载的 ISO 介质
+// （安装盘、virtio-win 等）不会被复制。若目标 XML 仍保留 <source file='...iso'/> 而目标
+// 节点无该文件，libvirt 在 prepare 阶段会因无法打开存储文件而使整个迁移失败。
+//
+// 逐个光驱按介质路径在目标节点做存在性探测：
+//   - 目标同路径存在（共享 ISO 库）→ 保留 <source>，介质不复制；
+//   - 目标缺失 → 仅移除 <source>（弹出介质），保留光驱设备本身（<target>/<address>/<readonly/>
+//     等不动），从而保持 live 迁移的设备 ABI 兼容，且把该光驱移出 copy-storage 集合。
+//
+// 返回处理后的 XML 与告警信息（供 preview.Warnings 展示）。
+func ejectMissingCDROMMediaForTarget(node model.HostNode, xmlText string) (string, []string) {
+	var warnings []string
+	seen := map[string]bool{}
+	result := vmMigrationCDROMDiskTag.ReplaceAllStringFunc(xmlText, func(diskBlock string) string {
+		m := vmMigrationSourceFile.FindStringSubmatch(diskBlock)
+		if len(m) < 2 {
+			return diskBlock // 已是空光驱，无需处理
+		}
+		isoPath := strings.TrimSpace(m[1])
+		if isoPath == "" {
+			return diskBlock
+		}
+		if diskTargetExists(node, isoPath) {
+			return diskBlock // 目标同路径存在（共享库），保留介质，libvirt 视为共享盘不复制
+		}
+		if !seen[isoPath] {
+			seen[isoPath] = true
+			warnings = append(warnings, fmt.Sprintf("已弹出光驱 ISO 介质（目标节点缺少 %s），迁移后如需可重新挂载", isoPath))
+		}
+		// 仅移除 <source>，保留光驱设备与 <target>/<address>/<readonly/>，保持 ABI 兼容
+		return vmMigrationSourceTag.ReplaceAllString(diskBlock, "")
+	})
+	return result, warnings
+}
+
+func migrationURIHost(host string) string {
+	host = strings.TrimSpace(host)
+	host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
+func prepareLiveMigrationTargets(ctx context.Context, node model.HostNode, preview *VMMigrationPreview) ([]string, error) {
+	var created []string
+
+	// 在创建目标磁盘前，按目录校验远程节点剩余空间
+	requiredByDir := map[string]int64{}
+	for _, disk := range preview.Disks {
+		if strings.TrimSpace(disk.TargetPath) == "" || disk.VirtualSize <= 0 {
+			continue
+		}
+		dir := filepath.Dir(disk.TargetPath)
+		requiredByDir[dir] += disk.VirtualSize / (1024 * 1024) // bytes → MB
+	}
+	for dir, requiredMB := range requiredByDir {
+		if requiredMB <= 0 {
+			continue
+		}
+		checkCmd := fmt.Sprintf("df -BM --output=avail %s | tail -1 | tr -d ' M'", utils.ShellSingleQuote(dir))
+		out, err := service.RemoteSSHCommand(ctx, node, checkCmd, 30*time.Second)
+		if err != nil {
+			return created, fmt.Errorf("检查目标目录 %s 磁盘空间失败: %w", dir, err)
+		}
+		availMB, parseErr := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+		if parseErr != nil {
+			return created, fmt.Errorf("解析目标目录 %s 可用空间失败: %w", dir, parseErr)
+		}
+		if availMB < requiredMB {
+			return created, fmt.Errorf("目标目录 %s 可用空间不足，需要 %d MB，当前可用 %d MB", dir, requiredMB, availMB)
+		}
+	}
+
+	for _, disk := range preview.Disks {
+		if strings.TrimSpace(disk.TargetPath) == "" {
+			return created, fmt.Errorf("目标磁盘路径为空: %s", disk.Target)
+		}
+		if _, err := service.RemoteSSHCommand(ctx, node, "test ! -e "+utils.ShellSingleQuote(disk.TargetPath), 30*time.Second); err != nil {
+			return created, fmt.Errorf("目标磁盘已存在或无法访问: %s", disk.TargetPath)
+		}
+		cmd, err := buildLiveMigrationTargetCreateCommand(disk)
+		if err != nil {
+			return created, err
+		}
+		if _, err := service.RemoteSSHCommand(ctx, node, cmd, 2*time.Minute); err != nil {
+			return created, fmt.Errorf("创建热迁移目标磁盘 %s 失败: %w", disk.TargetPath, err)
+		}
+		created = append(created, disk.TargetPath)
+	}
+	return created, nil
+}
+
+func buildLiveMigrationTargetCreateCommand(disk MigrationDisk) (string, error) {
+	format := strings.TrimSpace(disk.Format)
+	if format == "" {
+		return "", fmt.Errorf("磁盘 %s 缺少格式信息，无法创建热迁移目标盘", disk.SourcePath)
+	}
+	if disk.VirtualSize <= 0 {
+		return "", fmt.Errorf("磁盘 %s 缺少容量信息，无法创建热迁移目标盘", disk.SourcePath)
+	}
+	dir := filepath.Dir(disk.TargetPath)
+	cmd := "set -e; mkdir -p " + utils.ShellSingleQuote(dir) + "; test ! -e " + utils.ShellSingleQuote(disk.TargetPath) + "; qemu-img create -f " + utils.ShellSingleQuote(format)
+	if strings.TrimSpace(disk.BackingPath) != "" {
+		backingFormat := strings.TrimSpace(disk.BackingFormat)
+		if backingFormat == "" {
+			return "", fmt.Errorf("磁盘 %s 缺少 backing 格式信息，无法创建热迁移目标盘", disk.SourcePath)
+		}
+		cmd += " -F " + utils.ShellSingleQuote(backingFormat) + " -b " + utils.ShellSingleQuote(disk.BackingPath)
+	}
+	cmd += " " + utils.ShellSingleQuote(disk.TargetPath) + " " + strconv.FormatInt(disk.VirtualSize, 10) + "; chown libvirt-qemu:kvm " + utils.ShellSingleQuote(disk.TargetPath) + " || true"
+	return cmd, nil
+}
+
+func cleanupLiveMigrationTargets(ctx context.Context, node model.HostNode, paths []string) {
+	for _, path := range paths {
+		if strings.TrimSpace(path) == "" {
+			continue
+		}
+		_, _ = service.RemoteSSHCommand(ctx, node, "rm -f "+utils.ShellSingleQuote(path), 30*time.Second)
+	}
+}
+
+// stripNVRAMTemplateFromXML 从 XML 中移除 <nvram> 标签的 template/templateFormat 属性。
+// 用于热迁移场景：目标节点已预先创建好 NVRAM 文件，不需要 libvirt 再从模板转换。
+// stripFormat 为 true 时同时移除 format 属性（目标 libvirt 不支持该属性时必须移除，否则会残留误导性配置）。
+func stripNVRAMTemplateFromXML(xmlContent string, stripFormat bool) string {
+	return vmMigrationNVRAMTag.ReplaceAllStringFunc(xmlContent, func(tag string) string {
+		tag = vmMigrationNVRAMTemplateAttr.ReplaceAllString(tag, "")
+		tag = vmMigrationNVRAMTemplateFmt.ReplaceAllString(tag, "")
+		if stripFormat {
+			tag = vmMigrationNVRAMFormatAttr.ReplaceAllString(tag, "")
+		}
+		return tag
+	})
+}
+
+// probeRemoteLibvirtVersion 通过 SSH 探测目标节点的 libvirt 版本（编码值）。探测失败返回 0（按旧版本降级）。
+func probeRemoteLibvirtVersion(ctx context.Context, node model.HostNode) uint32 {
+	if out, err := service.RemoteSSHCommand(ctx, node, "virsh version", 20*time.Second); err == nil {
+		if v := vm_xml.ParseLibvirtVersionFromVirshOutput(out); v > 0 {
+			return v
+		}
+	}
+	if out, err := service.RemoteSSHCommand(ctx, node, "libvirtd --version", 20*time.Second); err == nil {
+		if v := vm_xml.ParseLibvirtVersionFromDaemonOutput(out); v > 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+// prepareMigrationNVRAMOnTarget 在目标节点预置 UEFI NVRAM 文件。
+//
+// 关键改进：传输源虚拟机**真实的 NVRAM**（保留已登记启动项与安全启动密钥），
+// 而非从 OVMF 模板重建（后者会丢失 Windows 安全启动等配置，可能导致目标无法引导）。
+// 目标文件格式依据**目标节点** libvirt 版本策略决定，并据此调整 XML 的 format 属性。
+//
+// 返回目标 NVRAM 路径（用于失败清理）和修改后的 XML。
+func prepareMigrationNVRAMOnTarget(ctx context.Context, node model.HostNode, xmlText string) (nvramPath string, modifiedXML string, err error) {
+	bootType := vm_xml.ParseVMBootTypeFromDomainXML(xmlText)
+	if bootType != vm_xml.VMBootTypeUEFI && bootType != vm_xml.VMBootTypeUEFISecure {
+		return "", xmlText, nil
+	}
+	nvramPath = vm_xml.ExtractDomainNVRAMPath(xmlText)
+	if nvramPath == "" {
+		return "", xmlText, nil
+	}
+
+	// 目标节点版本与目标格式。
+	targetVersion := probeRemoteLibvirtVersion(ctx, node)
+	targetFormat := vm_xml.NVRAMFormatForVersion(targetVersion)
+	targetSupportsFormatAttr := vm_xml.SupportsNVRAMFormatAttrForVersion(targetVersion)
+
+	// 源 NVRAM 真实格式（本地文件）。
+	sourceFormat := vm_xml.DetectQemuImageFormat(nvramPath)
+	if sourceFormat == "" {
+		sourceFormat = "raw"
+	}
+
+	nvramDir := filepath.Dir(nvramPath)
+	if _, err := service.RemoteSSHCommand(ctx, node, "mkdir -p "+utils.ShellSingleQuote(nvramDir), 30*time.Second); err != nil {
+		return nvramPath, xmlText, fmt.Errorf("目标节点创建 NVRAM 目录失败: %w", err)
+	}
+
+	if sourceFormat == targetFormat {
+		// 格式一致：直接把源 NVRAM 原样传到目标，保持变量存储位精确。
+		if err := service.RemoteRsyncFileWithoutTimeout(ctx, node, nvramPath, nvramPath); err != nil {
+			return nvramPath, xmlText, fmt.Errorf("传输源 NVRAM 到目标失败: %w", err)
+		}
+	} else {
+		// 格式不一致：先传到目标临时文件，再在目标上转换为目标格式。
+		tmpRemote := nvramPath + ".mig-src"
+		if err := service.RemoteRsyncFileWithoutTimeout(ctx, node, nvramPath, tmpRemote); err != nil {
+			return nvramPath, xmlText, fmt.Errorf("传输源 NVRAM 到目标失败: %w", err)
+		}
+		convertCmd := fmt.Sprintf("qemu-img convert -f %s -O %s %s %s && rm -f %s",
+			utils.ShellSingleQuote(sourceFormat),
+			utils.ShellSingleQuote(targetFormat),
+			utils.ShellSingleQuote(tmpRemote),
+			utils.ShellSingleQuote(nvramPath),
+			utils.ShellSingleQuote(tmpRemote))
+		if _, err := service.RemoteSSHCommand(ctx, node, convertCmd, 60*time.Second); err != nil {
+			return nvramPath, xmlText, fmt.Errorf("目标节点转换 NVRAM 格式失败: %w", err)
+		}
+	}
+	permCmd := fmt.Sprintf("chmod 600 %s && (chown libvirt-qemu:kvm %s 2>/dev/null || chown qemu:qemu %s 2>/dev/null || true)",
+		utils.ShellSingleQuote(nvramPath),
+		utils.ShellSingleQuote(nvramPath),
+		utils.ShellSingleQuote(nvramPath))
+	if _, err := service.RemoteSSHCommand(ctx, node, permCmd, 30*time.Second); err != nil {
+		return nvramPath, xmlText, fmt.Errorf("目标节点设置 NVRAM 权限失败: %w", err)
+	}
+
+	// 移除 template/templateFormat（目标已就绪，无需从模板转换）；
+	// 目标不支持 format 属性时一并移除 format，避免残留在旧版本上被忽略却与实际不符。
+	modifiedXML = stripNVRAMTemplateFromXML(xmlText, !targetSupportsFormatAttr)
+	// 目标支持 format 属性时，确保 XML 声明的格式与目标文件实际格式一致。
+	if targetSupportsFormatAttr {
+		modifiedXML = vm_xml.SetDomainNVRAMFormat(modifiedXML, targetFormat)
+	}
+	return nvramPath, modifiedXML, nil
+}
+
+func buildAdoptRequest(preview *VMMigrationPreview) MigrationAdoptRequest {
+	req := MigrationAdoptRequest{
+		VMName:                preview.VMName,
+		Owner:                 preview.Owner,
+		CloudType:             preview.CloudType,
+		TargetSwitchID:        preview.TargetSwitchID,
+		TargetSecurityGroupID: preview.TargetSecurityGroupID,
+		User:                  loadUserSnapshot(preview.Owner),
+		Credential:            preview.Credential,
+		PortForwards:          preview.PortForwards,
+	}
+	if quota, err := service.GetLightweightVMQuota(preview.VMName); err == nil && quota != nil {
+		req.LightweightQuota = &service.LightweightVMQuotaRequest{
+			VMName:            preview.VMName,
+			TrafficMode:       quota.TrafficMode,
+			TrafficDownGB:     quota.TrafficDownGB,
+			TrafficUpGB:       quota.TrafficUpGB,
+			TrafficTotalGB:    quota.TrafficTotalGB,
+			BandwidthDownMbps: quota.BandwidthDownMbps,
+			BandwidthUpMbps:   quota.BandwidthUpMbps,
+			MaxPortForwards:   quota.MaxPortForwards,
+			MaxSnapshots:      quota.MaxSnapshots,
+			MaxRuntimeHours:   quota.MaxRuntimeHours,
+			ExpireAt:          quota.ExpireAt,
+		}
+	}
+	req.User.CloudType = preview.CloudType
+	if preview.IsLightweight {
+		req.User.DedicatedVPCSwitchID = preview.TargetSwitchID
+	}
+	return req
+}
+
+func applyMigrationDiskPathsToXML(xmlText string, disks []MigrationDisk) string {
+	for _, disk := range disks {
+		if strings.TrimSpace(disk.SourcePath) == "" || strings.TrimSpace(disk.TargetPath) == "" || disk.SourcePath == disk.TargetPath {
+			continue
+		}
+		xmlText = strings.ReplaceAll(xmlText, disk.SourcePath, disk.TargetPath)
+	}
+	return xmlText
+}
+
+func writeLocalFile(path, content string) error {
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		return fmt.Errorf("写入文件 %s 失败: %v", path, err)
+	}
+	return nil
+}

@@ -1,0 +1,37 @@
+.pool-create {
+  --pool-create-space: 8px;
+  --pool-create-title-size: 20px;
+  --pool-create-section-size: 16px;
+  --pool-create-content-width: 800px;
+  padding: calc(var(--pool-create-space) * 3);
+  color: var(--qvm-text-1);
+}
+.pool-create-header, .pool-create-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(var(--pool-create-space) * 2);
+}
+.pool-create-header { justify-content: space-between; margin-bottom: calc(var(--pool-create-space) * 2); }
+.pool-create h2 { margin: 0; color: var(--qvm-text-0); font-size: var(--pool-create-title-size); }
+.pool-create h3 { margin: 0; font-size: var(--pool-create-section-size); color: var(--qvm-text-0); }
+.pool-create p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.pool-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pool-create-space) * 2);
+  max-width: var(--pool-create-content-width);
+}
+.pool-create-field { display: flex; flex-direction: column; gap: var(--pool-create-space); min-width: 0; }
+.pool-create-field label { font-weight: 600; }
+.pool-create-select { width: 100%; min-width: 0; }
+.pool-create .semi-banner-description,
+.pool-create .semi-input,
+.pool-create .semi-select-selection-text,
+.pool-create .semi-checkbox-addon { color: var(--qvm-text-1); }
+.pool-create .semi-input::placeholder, .pool-create .semi-select-placeholder { color: var(--qvm-text-1); }
+.pool-create-actions .semi-button { min-height: calc(var(--pool-create-space) * 4); }
+@media (max-width: 640px) {
+  .pool-create { padding: calc(var(--pool-create-space) * 2); }
+  .pool-create-actions { gap: var(--pool-create-space); }
+}

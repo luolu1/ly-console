@@ -1,0 +1,50 @@
+.network-create {
+  --create-space: 8px;
+  --create-title-size: 20px;
+  --create-section-size: 16px;
+  --create-content-width: 800px;
+  padding: calc(var(--create-space) * 3);
+  color: var(--qvm-text-1);
+}
+.network-create-header, .network-create-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(var(--create-space) * 2);
+}
+.network-create-header { justify-content: space-between; margin-bottom: calc(var(--create-space) * 2); }
+.network-create h2 { margin: 0; color: var(--qvm-text-0); font-size: var(--create-title-size); }
+.network-create h3 { font-size: var(--create-section-size); color: var(--qvm-text-0); }
+.network-create p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.network-create > p, .network-create > :not(header) { margin-bottom: calc(var(--create-space) * 2); }
+.network-create-form {
+  color: var(--qvm-text-1);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--create-space) * 2);
+  max-width: var(--create-content-width);
+  padding-block: calc(var(--create-space) * 2);
+}
+.network-create-field { display: flex; flex-direction: column; gap: var(--create-space); min-width: 0; }
+.network-create-field label { font-weight: 600; }
+.network-create-select { width: 100%; min-width: 0; }
+.network-create-preview { display: flex; flex-direction: column; gap: var(--create-space); min-width: 0; }
+.network-create-preview pre {
+  margin: 0;
+  padding: calc(var(--create-space) * 2);
+  background: var(--qvm-track-bg);
+  border-radius: var(--semi-border-radius-medium);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.network-create .semi-banner-description,
+.network-create .semi-input,
+.network-create .semi-select-selection-text { color: var(--qvm-text-1); }
+.network-create .semi-checkbox-addon { color: var(--qvm-text-1); white-space: normal; }
+.network-create .semi-input::placeholder { color: var(--qvm-text-1); }
+.network-create .semi-select-placeholder { color: var(--qvm-text-1); }
+.network-create-actions .semi-button { min-height: calc(var(--create-space) * 4); }
+@media (max-width: 640px) {
+  .network-create { padding: calc(var(--create-space) * 2); }
+  .network-create-actions { gap: var(--create-space); }
+}

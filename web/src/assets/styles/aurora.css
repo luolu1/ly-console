@@ -1,0 +1,289 @@
+/**
+ * 现代科技蓝 设计令牌与通用工具类
+ * - 浅色为默认主题（浅色优先），深色通过 body[theme-mode="dark"] 适配
+ * - 命名统一使用 --qvm- 前缀，避免与 Semi 变量冲突
+ * - 主色调收敛到「电蓝/科技蓝」，以 #3b82f6 / #2563eb 为核心，
+ *   #0ea5e9 冰蓝做渐变与点缀，#6366f1 靛蓝做克制的次级强调
+ * - 同时覆盖 Semi 的 --semi-color-primary / -link / -focus-border 系列，
+ *   让按钮、链接、选中态等 Semi 原生组件也统一跟随科技蓝
+ */
+
+:root {
+  /* ===== 品牌色（两主题通用，主要用于渐变填充与发光） ===== */
+  --qvm-acc: #3b82f6; /* 电蓝（主） */
+  --qvm-acc2: #6366f1; /* 靛蓝（次级强调，冷色克制） */
+  --qvm-acc3: #0ea5e9; /* 冰蓝（点缀/渐变收尾） */
+  --qvm-warn: #f59e0b;
+  --qvm-warning: #f59e0b;
+  --qvm-danger: #fb7185;
+  --qvm-grad: linear-gradient(120deg, #2563eb, #0ea5e9); /* 皇家蓝 → 冰蓝 */
+  --qvm-grad2: linear-gradient(120deg, #6366f1, #38bdf8); /* 靛蓝 → 亮蓝 */
+  --qvm-num-font:
+    'Space Grotesk', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+  /* ===== 浅色主题（默认，优先保证可读性与对比度） ===== */
+  --qvm-bg: #eef2f8;
+  --qvm-text-0: #101b2e;
+  --qvm-text-1: #49566f;
+  --qvm-text-2: #8893a9;
+  --qvm-text-3: #a7b1c4;
+  --qvm-stroke: rgba(30, 46, 84, 0.1);
+  --qvm-stroke-strong: rgba(30, 46, 84, 0.18);
+  --qvm-card-bg: rgba(255, 255, 255, 0.68);
+  --qvm-panel-bg: rgba(255, 255, 255, 0.74);
+  --qvm-sidebar-bg: linear-gradient(
+    175deg,
+    rgba(255, 255, 255, 0.92),
+    rgba(240, 245, 252, 0.94)
+  );
+  --qvm-taskbar-bg: rgba(255, 255, 255, 0.9);
+  --qvm-hover-bg: rgba(37, 99, 235, 0.06);
+  --qvm-track-bg: rgba(15, 30, 66, 0.07);
+  /* 强调色在浅色下需要更深的可读变体（文字/图标用） */
+  --qvm-acc-ink: #1d4ed8;
+  --qvm-acc2-ink: #4f46e5;
+  --qvm-acc3-ink: #0369a1;
+  --qvm-warn-ink: #b45309;
+  --qvm-warning-text: #b45309;
+  --qvm-danger-ink: #dc2626;
+  --qvm-acc-bg: rgba(37, 99, 235, 0.1);
+  --qvm-acc-stroke: rgba(37, 99, 235, 0.28);
+  --qvm-danger-bg: rgba(220, 38, 38, 0.08);
+  --qvm-danger-stroke: rgba(220, 38, 38, 0.32);
+  --qvm-active-bg: linear-gradient(
+    100deg,
+    rgba(59, 130, 246, 0.2),
+    rgba(14, 165, 233, 0.1)
+  );
+  --qvm-glow: 0 0 24px rgba(59, 130, 246, 0.28);
+  --qvm-panel-shadow: 0 18px 44px rgba(30, 46, 84, 0.14);
+  --qvm-card-shadow: 0 8px 24px rgba(30, 46, 84, 0.08);
+  --qvm-aurora-1: rgba(59, 130, 246, 0.16);
+  --qvm-aurora-2: rgba(14, 165, 233, 0.14);
+  --qvm-grid-line: rgba(30, 46, 84, 0.055);
+  --qvm-on-grad-text: #f2f8ff; /* 渐变按钮上的文字色（蓝底用近白） */
+
+  /* ===== Semi 主色跟随科技蓝（浅色） ===== */
+  --semi-color-primary: #2563eb;
+  --semi-color-primary-hover: #1d4ed8;
+  --semi-color-primary-active: #1e40af;
+  --semi-color-primary-light-default: rgba(37, 99, 235, 0.09);
+  --semi-color-primary-light-hover: rgba(37, 99, 235, 0.16);
+  --semi-color-primary-light-active: rgba(37, 99, 235, 0.24);
+  --semi-color-link: #2563eb;
+  --semi-color-link-hover: #1d4ed8;
+  --semi-color-link-active: #1e40af;
+  --semi-color-focus-border: #2563eb;
+}
+
+/* ===== 深色主题适配（科技纵深，克制发光，柔和灰文字） ===== */
+body[theme-mode='dark'] {
+  --qvm-bg: #060b16;
+  /* 依据 AGENTS.md 第 27 条：标题/正文避免近白，令牌本身设为柔和灰 */
+  --qvm-text-0: #c9d2e0; /* 标题级：柔和亮灰，非纯白 */
+  --qvm-text-1: #aab4c6; /* 正文级：接近模板参考 #b8c1cf 的柔和灰 */
+  --qvm-text-2: #6f7a90;
+  --qvm-text-3: #59627a;
+  --qvm-stroke: rgba(148, 170, 214, 0.1);
+  --qvm-stroke-strong: rgba(148, 170, 214, 0.2);
+  --qvm-card-bg: rgba(255, 255, 255, 0.03);
+  --qvm-panel-bg: rgba(14, 22, 40, 0.72);
+  --qvm-sidebar-bg: linear-gradient(
+    175deg,
+    rgba(18, 28, 52, 0.92),
+    rgba(8, 13, 26, 0.95)
+  );
+  --qvm-taskbar-bg: rgba(10, 16, 30, 0.94);
+  --qvm-hover-bg: rgba(96, 165, 250, 0.06);
+  --qvm-track-bg: rgba(255, 255, 255, 0.07);
+  --qvm-acc-ink: #60a5fa;
+  --qvm-acc2-ink: #818cf8;
+  --qvm-acc3-ink: #38bdf8;
+  --qvm-warn-ink: #fbbf24;
+  --qvm-warning-text: #fbbf24;
+  --qvm-danger-ink: #f87171;
+  --qvm-acc-bg: rgba(59, 130, 246, 0.12);
+  --qvm-acc-stroke: rgba(59, 130, 246, 0.32);
+  --qvm-danger-bg: rgba(248, 113, 113, 0.1);
+  --qvm-danger-stroke: rgba(248, 113, 113, 0.32);
+  --qvm-active-bg: linear-gradient(
+    100deg,
+    rgba(59, 130, 246, 0.18),
+    rgba(14, 165, 233, 0.08)
+  );
+  --qvm-glow: 0 0 24px rgba(59, 130, 246, 0.24);
+  --qvm-panel-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  --qvm-card-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --qvm-aurora-1: rgba(59, 130, 246, 0.12);
+  --qvm-aurora-2: rgba(99, 102, 241, 0.1);
+  --qvm-grid-line: rgba(148, 170, 214, 0.05);
+
+  /* ===== Semi 主色跟随科技蓝（深色，主色更亮以保证暗底可见） ===== */
+  --semi-color-primary: #3b82f6;
+  --semi-color-primary-hover: #60a5fa;
+  --semi-color-primary-active: #2563eb;
+  --semi-color-primary-light-default: rgba(59, 130, 246, 0.15);
+  --semi-color-primary-light-hover: rgba(59, 130, 246, 0.22);
+  --semi-color-primary-light-active: rgba(59, 130, 246, 0.3);
+  --semi-color-link: #60a5fa;
+  --semi-color-link-hover: #93c5fd;
+  --semi-color-link-active: #3b82f6;
+  --semi-color-focus-border: #3b82f6;
+}
+
+/* ===== 蓝色氛围背景（fixed，全局一份） ===== */
+.qvm-aurora {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.qvm-aurora::before {
+  content: '';
+  position: absolute;
+  width: 640px;
+  height: 640px;
+  top: -220px;
+  right: -120px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--qvm-aurora-1), transparent 65%);
+}
+.qvm-aurora::after {
+  content: '';
+  position: absolute;
+  width: 720px;
+  height: 720px;
+  bottom: -300px;
+  left: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--qvm-aurora-2), transparent 65%);
+}
+.qvm-grid-tex {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.5;
+  background-image:
+    linear-gradient(var(--qvm-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--qvm-grid-line) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 90% 70% at 60% 0%, #000 30%, transparent 75%);
+  -webkit-mask-image: radial-gradient(
+    ellipse 90% 70% at 60% 0%,
+    #000 30%,
+    transparent 75%
+  );
+}
+
+/* ===== 渐变描边（glass 卡片通用，科技蓝层次） ===== */
+.qvm-g-border {
+  position: relative;
+}
+.qvm-g-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    160deg,
+    rgba(59, 130, 246, 0.34),
+    rgba(14, 165, 233, 0.14) 42%,
+    rgba(148, 163, 184, 0.07) 72%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* ===== 玻璃拟态面板 ===== */
+.qvm-panel {
+  border-radius: 16px;
+  background: var(--qvm-card-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: var(--qvm-card-shadow);
+}
+
+/* ===== 数字字体 ===== */
+.qvm-num {
+  font-family: var(--qvm-num-font);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 动画 ===== */
+@keyframes qvm-pulse {
+  70% {
+    box-shadow: 0 0 0 8px rgba(59, 130, 246, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
+  }
+}
+@keyframes qvm-floaty {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-14px);
+  }
+}
+@keyframes qvm-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes qvm-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes qvm-bar-grow {
+  from {
+    width: 0;
+  }
+}
+
+/* 入场动画：配合 --qvm-delay 实现 stagger 效果 */
+.qvm-fade-up {
+  animation: qvm-fade-up 0.45s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+  animation-delay: var(--qvm-delay, 0ms);
+}
+
+/* 状态点 */
+.qvm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-block;
+}
+.qvm-dot.run {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.8);
+}
+.qvm-dot.warn {
+  background: #fbbf24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+}
+.qvm-dot.off {
+  background: #8b97ad;
+}
+body[theme-mode='dark'] .qvm-dot.off {
+  background: #5b6478;
+}
+
+/* 进度条生长动画（数值变化时平滑过渡） */
+.qvm-bar-anim {
+  transition: width 0.6s cubic-bezier(0.22, 0.8, 0.36, 1);
+}

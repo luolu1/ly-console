@@ -1,0 +1,14 @@
+.qvm-vf-configuration-template .qvm-vf-tip {
+  color: var(--qvm-text-1);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.qvm-vf-configuration-template .qvm-vf-label {
+  font-size: 14px;
+}
+
+.qvm-vf-configuration-template .semi-button {
+  min-width: 32px;
+  min-height: 32px;
+}
