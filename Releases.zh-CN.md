@@ -1,5 +1,14 @@
 # Release Notes
 
+## v2.0.1
+
+Release date: 2026-12-04
+
+#### Fixed
+
+- Added the missing `KVM_SERVICE_UNIT_NAME`, `KVM_VPC_ACL_TABLE`, and `KVM_LOG_DIR` runtime configuration keys to `.env.example`.
+- Aligned `KVM_SITE_TITLE` to `ly-cloud`.
+
 ## v2.0.0
 
 Release date: 2026-12-04

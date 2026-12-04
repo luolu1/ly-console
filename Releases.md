@@ -1,5 +1,14 @@
 # 发布记录
 
+## v2.0.1
+
+发布日期：2026-12-04
+
+#### 修复
+
+- 补齐 `.env.example` 缺失的 `KVM_SERVICE_UNIT_NAME`、`KVM_VPC_ACL_TABLE`、`KVM_LOG_DIR` 三个运行时配置键。
+- `KVM_SITE_TITLE` 对齐为 `ly-cloud`。
+
 ## v2.0.0
 
 发布日期：2026-12-04
