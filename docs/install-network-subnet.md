@@ -20,7 +20,7 @@ QVMConsole 安装脚本会在首次写入 `KVM_SUBNET_PREFIX` 前检查宿主机
 安装完成后可查看：
 
 ```bash
-grep '^KVM_SUBNET_PREFIX=' /opt/ly-console/.env
+grep '^KVM_SUBNET_PREFIX=' /opt/ly-cloud/.env
 ```
 
 ## 手动指定

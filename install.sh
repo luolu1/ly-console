@@ -24,14 +24,16 @@ die()     { error "$1"; exit 1; }
 
 # ==================== 基本常量 ====================
 APP_TITLE="ly-cloud 虚拟机管理平台"
-INSTALL_DIR="/opt/ly-console"
+INSTALL_DIR="/opt/ly-cloud"
+LEGACY_INSTALL_DIR="/opt/ly-console"
 BINARY_NAME="ly-cloud"
-SERVICE_NAME="ly-console"
+SERVICE_NAME="ly-cloud"
+LEGACY_SERVICE_NAME="ly-console"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 ENV_FILE="${INSTALL_DIR}/.env"
-DB_PATH="${INSTALL_DIR}/data/ly-console.db"
-CONFIG_DIR="/etc/ly-cloud"
-STATE_DIR="/var/lib/ly-cloud"
+DB_PATH="${INSTALL_DIR}/data/ly-cloud.db"
+CONFIG_DIR="/etc/ly-console"
+STATE_DIR="/var/lib/ly-console"
 MANAGE_COMMAND="ly-cloud-manage"
 
 GITHUB_REPO="luolu1/ly-console"
@@ -40,6 +42,8 @@ DEFAULT_PORT="8080"
 
 CHOSEN_PORT=""
 INITIAL_ADMIN_PASS=""
+OLD_SERVICE_STOPPED=0
+OLD_LAYOUT_MIGRATED=0
 
 # 宿主侧依赖（Debian/Ubuntu 包名；RPM 系通过 RPM_MAP 转换）
 APT_DEPS=(
@@ -393,6 +397,22 @@ EOF
 }
 
 # ==================== 启动与验证 ====================
+cleanup_legacy_service() {
+    local legacy_unit="/etc/systemd/system/${LEGACY_SERVICE_NAME}.service"
+    [[ -f "$legacy_unit" ]] || return 0
+
+    warn "发现旧服务单元: ${legacy_unit}（指向已迁移目录，保留会导致重复后端）"
+    local ans
+    read -rp "移除旧服务单元? [Y/n]: " ans || true
+    [[ "$ans" =~ ^[Nn]$ ]] && { warn "已保留旧单元；请确认它不会与 ${SERVICE_NAME} 同时启动"; return 0; }
+
+    systemctl stop "$LEGACY_SERVICE_NAME" 2>/dev/null || true
+    systemctl disable "$LEGACY_SERVICE_NAME" 2>/dev/null || true
+    rm -f "$legacy_unit"
+    systemctl daemon-reload
+    success "已移除旧服务单元"
+}
+
 start_service() {
     info "启动服务..."
     systemctl restart "$SERVICE_NAME"
@@ -477,6 +497,68 @@ print_result() {
 }
 
 # ==================== 模式实现 ====================
+
+migrate_legacy_install() {
+    [[ -d "$LEGACY_INSTALL_DIR" ]] || return 0
+
+    if [[ -d "$INSTALL_DIR" ]]; then
+        warn "同时存在旧目录 ${LEGACY_INSTALL_DIR} 与新目录 ${INSTALL_DIR}"
+        die "无法自动判定应保留哪一份数据。请人工确认后删除多余目录再重试：
+  旧: ${LEGACY_INSTALL_DIR}
+  新: ${INSTALL_DIR}"
+    fi
+
+    local legacy_service="${LEGACY_SERVICE_NAME}.service"
+    warn "检测到旧版安装目录: ${LEGACY_INSTALL_DIR}"
+    warn "同名宿主上不允许同时运行两个后端实例（会重复恢复网桥/VPC/NAT）"
+
+    if systemctl is-active --quiet "$legacy_service" 2>/dev/null; then
+        local ans
+        read -rp "需先停止旧服务 ${legacy_service} 才能迁移，继续? [y/N]: " ans || true
+        [[ "$ans" =~ ^[Yy]$ ]] || die "已取消；旧服务仍在运行，未做任何改动"
+        info "停止旧服务: ${legacy_service}"
+        systemctl stop "$legacy_service" || die "停止旧服务失败，请手动处理后重试"
+        systemctl disable "$legacy_service" 2>/dev/null || true
+        OLD_SERVICE_STOPPED=1
+    fi
+
+    info "迁移 ${LEGACY_INSTALL_DIR} -> ${INSTALL_DIR}"
+    mkdir -p "$(dirname "$INSTALL_DIR")"
+    mv "$LEGACY_INSTALL_DIR" "$INSTALL_DIR" || die "迁移目录失败"
+
+    local legacy_db="${INSTALL_DIR}/data/ly-console.db"
+    local new_db="${INSTALL_DIR}/data/ly-cloud.db"
+    if [[ -f "$legacy_db" && -f "$new_db" ]]; then
+        die "检测到两个数据库文件（${legacy_db} 与 ${new_db}），请人工确认保留哪个后重试"
+    fi
+    if [[ -f "$legacy_db" ]]; then
+        mv "$legacy_db" "$new_db" || die "重命名数据库失败；目录已迁移，请手动处理 dbs"
+        success "数据库已重命名: ly-console.db -> ly-cloud.db"
+    fi
+
+    success "目录迁移完成"
+    OLD_LAYOUT_MIGRATED=1
+}
+
+rewrite_env_paths() {
+    [[ -f "$ENV_FILE" ]] || return 0
+    local changed=0
+    if grep -q "^KVM_DB_PATH=.*ly-console\.db" "$ENV_FILE" 2>/dev/null; then
+        sed -i "s|^KVM_DB_PATH=.*ly-console\.db.*|KVM_DB_PATH=${DB_PATH}|" "$ENV_FILE"
+        changed=1
+    fi
+    if grep -q "^KVM_LOG_DIR=${LEGACY_INSTALL_DIR}" "$ENV_FILE" 2>/dev/null; then
+        sed -i "s|^KVM_LOG_DIR=${LEGACY_INSTALL_DIR}|KVM_LOG_DIR=${INSTALL_DIR}|" "$ENV_FILE"
+        changed=1
+    fi
+    if grep -q "^KVM_SERVICE_UNIT_NAME=${LEGACY_SERVICE_NAME}\.service" "$ENV_FILE" 2>/dev/null; then
+        sed -i "s|^KVM_SERVICE_UNIT_NAME=${LEGACY_SERVICE_NAME}\.service|KVM_SERVICE_UNIT_NAME=${SERVICE_NAME}.service|" "$ENV_FILE"
+        changed=1
+    fi
+    [[ "$changed" -eq 1 ]] && info "已更新 ${ENV_FILE} 中的旧路径"
+    return 0
+}
+
 do_install() {
     check_root
     detect_os
@@ -484,6 +566,8 @@ do_install() {
     check_virtualization
     install_deps
     check_commands
+
+    migrate_legacy_install
 
     if [[ -f "$ENV_FILE" ]]; then
         warn "检测到已安装实例: ${ENV_FILE}"
@@ -502,9 +586,11 @@ do_install() {
         write_env "$CHOSEN_PORT"
     else
         info "保留现有配置: ${ENV_FILE}"
+        rewrite_env_paths
     fi
 
     write_service
+    cleanup_legacy_service
     start_service
     print_result
     verify_install || true

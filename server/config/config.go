@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	defaultMaintenanceServiceUnits = "ly-console.service,libvirtd.service,libvirtd.socket,libvirtd-ro.socket,libvirtd-admin.socket"
+	defaultMaintenanceServiceUnits = "ly-cloud.service,libvirtd.service,libvirtd.socket,libvirtd-ro.socket,libvirtd-admin.socket"
 	DefaultISODir                  = "/var/lib/libvirt/images/ISO"
 	DefaultSiteTitle               = "QVMConsole"
 	defaultJWTSecret               = "ly-console-secret-key-change-me"
@@ -231,7 +231,7 @@ func Init() {
 	templateDir := getEnv("KVM_TEMPLATE_DIR", "/var/lib/libvirt/images/templates")
 	GlobalConfig = &Config{
 		Port:                                 getEnvInt("KVM_PORT", 8080),
-		DBPath:                               getEnv("KVM_DB_PATH", "./data/ly-console.db"),
+		DBPath:                               getEnv("KVM_DB_PATH", "./data/ly-cloud.db"),
 		JWTSecret:                            getEnv("KVM_JWT_SECRET", defaultJWTSecret),
 		VMCredentialSecret:                   getEnv("KVM_VM_CREDENTIAL_SECRET", ""),
 		SecuritySecret:                       getEnv("KVM_SECURITY_SECRET", ""),
@@ -267,7 +267,7 @@ func Init() {
 		SiteTitle:                            getEnv("KVM_SITE_TITLE", DefaultSiteTitle),
 		DevelopmentMode:                      getEnvBool("KVM_DEVELOPMENT_MODE", false),
 		PublicAccessEnabled:                  getEnvBool("KVM_PUBLIC_ACCESS_ENABLED", false),
-		ServiceUnitName:                      getEnv("KVM_SERVICE_UNIT_NAME", "ly-console.service"),
+		ServiceUnitName:                      getEnv("KVM_SERVICE_UNIT_NAME", "ly-cloud.service"),
 		MaintenanceMode:                      getEnvBool("KVM_MAINTENANCE_MODE", false),
 		MaintenanceServiceUnits:              getEnv("KVM_MAINTENANCE_SERVICE_UNITS", defaultMaintenanceServiceUnits),
 		MaintenanceVMShutdownTimeoutSeconds:  getEnvInt("KVM_MAINTENANCE_VM_SHUTDOWN_TIMEOUT_SECONDS", 40),

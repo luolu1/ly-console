@@ -32,8 +32,8 @@ var (
 	hostZRAMLegacyScript        = "/etc/ly-console/host-zram.sh"
 	hostZRAMRunDevicePath       = "/run/ly-console/zram.device"
 	hostZRAMUnitPath            = "/etc/systemd/system/ly-console-zram.service"
-	hostZRAMPanelUnitPaths      = []string{"/etc/systemd/system/ly-console.service", "/lib/systemd/system/ly-console.service", "/usr/lib/systemd/system/ly-console.service", "/etc/systemd/system/kvm-console.service", "/lib/systemd/system/kvm-console.service", "/usr/lib/systemd/system/kvm-console.service"}
-	hostZRAMExecutableFallbacks = []string{"/opt/ly-console/ly-console", "/opt/kvm-console/kvm-console", "/usr/local/bin/ly-console"}
+	hostZRAMPanelUnitPaths      = []string{"/etc/systemd/system/ly-cloud.service", "/lib/systemd/system/ly-cloud.service", "/usr/lib/systemd/system/ly-cloud.service", "/etc/systemd/system/ly-console.service", "/lib/systemd/system/ly-console.service", "/usr/lib/systemd/system/ly-console.service", "/etc/systemd/system/kvm-console.service", "/lib/systemd/system/kvm-console.service", "/usr/lib/systemd/system/kvm-console.service"}
+	hostZRAMExecutableFallbacks = []string{"/opt/ly-cloud/ly-cloud", "/opt/ly-console/ly-console", "/opt/kvm-console/kvm-console", "/usr/local/bin/ly-cloud"}
 )
 
 var hostZRAMProfiles = []HostZRAMProfile{
@@ -464,7 +464,7 @@ func resolveHostZRAMExecutablePath() string {
 	if len(hostZRAMExecutableFallbacks) > 0 {
 		return hostZRAMExecutableFallbacks[0]
 	}
-	return "/opt/ly-console/ly-console"
+	return "/opt/ly-cloud/ly-cloud"
 }
 
 func parseSystemdExecStartPath(content string) string {

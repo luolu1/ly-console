@@ -1,5 +1,20 @@
 # Release Notes
 
+## v2.1.0
+
+Release date: 2026-12-04
+
+#### Changed
+
+- Installation layout unified under `ly-cloud`: install dir `/opt/ly-cloud`, service `ly-cloud.service`, database `ly-cloud.db`.
+- `qvmc-manage.sh` now probes `/opt/ly-cloud` first and still falls back to `/opt/ly-console`, so existing deployments stay reachable after upgrade.
+- `install.sh` gains automatic legacy-layout migration: on detecting `/opt/ly-console` it stops the old service, moves the directory, renames the database, and rewrites `KVM_DB_PATH` / `KVM_LOG_DIR` / `KVM_SERVICE_UNIT_NAME` in `.env`.
+- Migration aborts for human confirmation when both directories coexist or two database files are present, preventing two backend instances on one host.
+
+#### Fixed
+
+- `install.sh` used `CONFIG_DIR` / `STATE_DIR` pointing at `/etc/ly-cloud` and `/var/lib/ly-cloud`, while the backend actually reads and writes `/etc/ly-console` and `/var/lib/ly-console`; the created directories were never used. Now aligned with the real backend paths.
+
 ## v2.0.1
 
 Release date: 2026-12-04

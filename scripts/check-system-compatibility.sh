@@ -52,8 +52,9 @@ resolve_binary() {
 
     local candidate
     for candidate in \
-        "${SCRIPT_DIR}/ly-console" \
-        "${SCRIPT_DIR}/../ly-console" \
+        "${SCRIPT_DIR}/ly-cloud" \
+        "${SCRIPT_DIR}/../ly-cloud" \
+        "/opt/ly-cloud/ly-cloud" \
         "/opt/ly-console/ly-console" \
         "${SCRIPT_DIR}/kvm-console" \
         "${SCRIPT_DIR}/../kvm-console" \

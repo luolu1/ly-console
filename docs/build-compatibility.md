@@ -20,7 +20,7 @@ CGO_ENABLED=1 bash ./build.sh
 在目标机上检查实际依赖：
 
 ```bash
-readelf --version-info -W /opt/ly-console/ly-console \
+readelf --version-info -W /opt/ly-cloud/ly-cloud \
   | grep -oE 'GLIBC_[0-9.]+' | sort -Vu
 ```
 

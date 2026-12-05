@@ -44,6 +44,7 @@ func (p *aarch64Profile) UEFIFirmwarePath(secureBoot bool) string {
 // 用于解决某些 OS（如统信 UOS）的 EFI 引导器与新版 EDK2 不兼容的问题。
 func (p *aarch64Profile) UEFILegacyFirmwarePath() string {
 	candidates := []string{
+		"/opt/ly-cloud/firmware/AAVMF_CODE_legacy.fd",
 		"/opt/ly-console/firmware/AAVMF_CODE_legacy.fd",
 		"/opt/project/QVMConsole/firmware/AAVMF_CODE_legacy.fd",
 		"/usr/share/AAVMF/AAVMF_CODE_2024.fd",
@@ -54,6 +55,7 @@ func (p *aarch64Profile) UEFILegacyFirmwarePath() string {
 // UEFILegacyVarsTemplatePath 返回兼容旧版 NVRAM 模板路径。
 func (p *aarch64Profile) UEFILegacyVarsTemplatePath() string {
 	candidates := []string{
+		"/opt/ly-cloud/firmware/AAVMF_VARS_legacy.fd",
 		"/opt/ly-console/firmware/AAVMF_VARS_legacy.fd",
 		"/opt/project/QVMConsole/firmware/AAVMF_VARS_legacy.fd",
 		"/usr/share/AAVMF/AAVMF_VARS_2024.fd",

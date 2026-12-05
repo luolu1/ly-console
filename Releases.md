@@ -1,5 +1,20 @@
 # 发布记录
 
+## v2.1.0
+
+发布日期：2026-12-04
+
+#### 变更
+
+- 安装布局统一为 `ly-cloud`：安装目录 `/opt/ly-cloud`、服务 `ly-cloud.service`、数据库 `ly-cloud.db`。
+- `qvmc-manage.sh` 探测路径改为 `/opt/ly-cloud` 优先，并保留 `/opt/ly-console` 回退，已有部署不会因升级失联。
+- `install.sh` 新增旧布局自动迁移：检测到 `/opt/ly-console` 时先停旧服务、迁移目录、重命名数据库，并改写 `.env` 中的 `KVM_DB_PATH` / `KVM_LOG_DIR` / `KVM_SERVICE_UNIT_NAME`。
+- 迁移遇到新旧目录并存、或双数据库文件时中止并要求人工确认，避免同宿主出现两个后端实例。
+
+#### 修复
+
+- `install.sh` 的 `CONFIG_DIR` / `STATE_DIR` 原先指向 `/etc/ly-cloud`、`/var/lib/ly-cloud`，而后端实际读写 `/etc/ly-console`、`/var/lib/ly-console`，导致安装器创建的目录从未被使用。现已对齐为后端真实路径。
+
 ## v2.0.1
 
 发布日期：2026-12-04

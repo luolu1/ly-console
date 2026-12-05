@@ -33,7 +33,7 @@
 有效脚本会安装到：
 
 ```text
-/opt/ly-console/scripts/check-system-compatibility.sh
+/opt/ly-cloud/scripts/check-system-compatibility.sh
 ```
 
 ## 更新时重新测试
@@ -44,7 +44,7 @@
 是否使用本次更新的新版本代码重新运行系统兼容性测试？[y/N]:
 ```
 
-默认值为 `N`，直接回车或输入其他内容会跳过；输入 `y` 才执行。更新测试严格使用本次发行包根目录中的 `check-system-compatibility.sh`，重新部署后通过 `cmp` 校验安装副本与发行包一致，再调用本次更新后位于 `/opt/ly-console/ly-console` 的后端程序。发行包中的新脚本缺失或校验失败时会记录兼容性警告，不会回退调用旧版本脚本。
+默认值为 `N`，直接回车或输入其他内容会跳过；输入 `y` 才执行。更新测试严格使用本次发行包根目录中的 `check-system-compatibility.sh`，重新部署后通过 `cmp` 校验安装副本与发行包一致，再调用本次更新后位于 `/opt/ly-cloud/ly-cloud` 的后端程序。发行包中的新脚本缺失或校验失败时会记录兼容性警告，不会回退调用旧版本脚本。
 
 更新测试未通过或被中断时会保留诊断报告并继续完成服务配置和启动，更新完成页会显示兼容性警告。该流程不会撤回已部署的新版本文件；首次安装测试原有的继续安装确认与文件撤回逻辑保持不变。
 
@@ -57,7 +57,7 @@ ly-console system-compatibility-check \
   --vcpu 1 \
   --ram-gb 1 \
   --disk-gb 1 \
-  --report-dir /opt/ly-console/logs/compatibility
+  --report-dir /opt/ly-cloud/logs/compatibility
 ```
 
 测试虚拟机固定使用 1 vCPU、1GB 内存和 1GB QCOW2 系统盘，不挂载 ISO、模板、软盘或直通设备。它通过与面板 ISO 创建一致的 `CreateVMParams → CreateVM` 业务链路生成 XML、定义域并启动，空系统盘启动到固件界面即可完成宿主能力验证。
@@ -107,7 +107,7 @@ ly-console system-compatibility-check \
 默认报告目录：
 
 ```text
-/opt/ly-console/logs/compatibility/
+/opt/ly-cloud/logs/compatibility/
 ```
 
 每次执行使用唯一名称保存以下内容：
@@ -123,17 +123,17 @@ ly-console system-compatibility-check \
 ## 安装后手动重跑
 
 ```bash
-sudo /opt/ly-console/scripts/check-system-compatibility.sh
+sudo /opt/ly-cloud/scripts/check-system-compatibility.sh
 ```
 
 如需临时调整资源或报告目录：
 
 ```bash
-sudo /opt/ly-console/scripts/check-system-compatibility.sh \
+sudo /opt/ly-cloud/scripts/check-system-compatibility.sh \
   --vcpu 1 \
   --ram-gb 1 \
   --disk-gb 1 \
-  --report-dir /opt/ly-console/logs/compatibility
+  --report-dir /opt/ly-cloud/logs/compatibility
 ```
 
 手动重跑同样只处理本次创建的唯一临时资源，不影响已有虚拟机。

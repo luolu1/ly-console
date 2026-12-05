@@ -24,8 +24,8 @@ detect_project_dir() {
         return
     fi
 
-    # 2. 常见安装路径
-    for dir in "/opt/ly-console" "/opt/project/QVMConsole" "/opt/kvm-console"; do
+    # 2. 常见安装路径（新布局优先，旧目录仅作回退以免破坏既有部署）
+    for dir in "/opt/ly-cloud" "/opt/ly-console" "/opt/project/QVMConsole" "/opt/kvm-console"; do
         if [ -d "$dir" ]; then
             echo "$dir"
             return
@@ -47,7 +47,7 @@ detect_env_file() {
         "${PROJECT_DIR}/server/.env"
         "${PROJECT_DIR}/../.env"
         "${PROJECT_DIR}/../../.env"
-        "/opt/ly-console/.env" "/opt/kvm-console/.env"
+        "/opt/ly-cloud/.env" "/opt/ly-console/.env" "/opt/kvm-console/.env"
         "/opt/project/QVMConsole/.env"
         "/opt/project/QVMConsole/server/.env"
     )
@@ -119,6 +119,7 @@ detect_db_path() {
     local candidates=(
         "${PROJECT_DIR}/data/ly-console.db"
         "${PROJECT_DIR}/server/data/ly-console.db"
+        "/opt/ly-cloud/data/ly-console.db"
         "/opt/ly-console/data/ly-console.db"
         "/opt/kvm-console/data/kvm_console.db"
         "/opt/project/QVMConsole/data/kvm_console.db"
@@ -382,7 +383,7 @@ change_port() {
     echo ""
 
     # 询问是否立即重启服务
-    local service_name="${KVM_SERVICE_UNIT_NAME:-ly-console.service}"
+    local service_name="${KVM_SERVICE_UNIT_NAME:-ly-cloud.service}"
     echo -e "${YELLOW}端口修改需要重启服务才能生效${NC}"
     echo ""
 
@@ -712,7 +713,7 @@ SQL
 }
 
 restart_panel_service() {
-    local service_name="${KVM_SERVICE_UNIT_NAME:-ly-console.service}"
+    local service_name="${KVM_SERVICE_UNIT_NAME:-ly-cloud.service}"
     if [ "$(id -u)" -ne 0 ]; then
         echo -e "${RED}错误: 更新公网访问后需要 root 权限重启 ${service_name}${NC}"
         return 1
