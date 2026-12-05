@@ -1,5 +1,13 @@
 # Release Notes
 
+## v2.1.2
+
+Release date: 2026-12-04
+
+#### Fixed
+
+- `qvmc-manage.sh` database probe missed the new layout filename: under `/opt/ly-cloud` it only looked for `ly-console.db`. It now probes both `ly-cloud.db` and `ly-console.db`, and derives the default from the project directory.
+
 ## v2.1.1
 
 Release date: 2026-12-04

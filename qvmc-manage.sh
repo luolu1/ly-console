@@ -117,10 +117,14 @@ detect_db_path() {
 
     # 2. 检查项目目录下的常见位置
     local candidates=(
+        "${PROJECT_DIR}/data/ly-cloud.db"
         "${PROJECT_DIR}/data/ly-console.db"
+        "${PROJECT_DIR}/server/data/ly-cloud.db"
         "${PROJECT_DIR}/server/data/ly-console.db"
+        "/opt/ly-cloud/data/ly-cloud.db"
         "/opt/ly-cloud/data/ly-console.db"
         "/opt/ly-console/data/ly-console.db"
+        "/opt/ly-console/data/ly-cloud.db"
         "/opt/kvm-console/data/kvm_console.db"
         "/opt/project/QVMConsole/data/kvm_console.db"
     )
@@ -132,7 +136,10 @@ detect_db_path() {
     done
 
     # 3. 默认路径（可能不存在）
-    echo "${PROJECT_DIR}/data/ly-console.db"
+    case "$PROJECT_DIR" in
+        */ly-cloud) echo "${PROJECT_DIR}/data/ly-cloud.db" ;;
+        *)          echo "${PROJECT_DIR}/data/ly-console.db" ;;
+    esac
 }
 
 DB_PATH="$(detect_db_path)"
