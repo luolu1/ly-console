@@ -13,6 +13,8 @@ Release date: 2026-12-04
 
 #### Fixed
 
+- `install.sh` `cleanup_legacy_service` defaulted to destructive: in non-interactive mode an empty `read` fell through to the removal branch and deleted the legacy service unit. It now skips in non-interactive mode and defaults to `N` when interactive.
+- `migrate_legacy_install` now aborts with a clear error when non-interactive and the legacy service is running, instead of hanging or stopping it unexpectedly.
 - `install.sh` used `CONFIG_DIR` / `STATE_DIR` pointing at `/etc/ly-cloud` and `/var/lib/ly-cloud`, while the backend actually reads and writes `/etc/ly-console` and `/var/lib/ly-console`; the created directories were never used. Now aligned with the real backend paths.
 
 ## v2.0.1

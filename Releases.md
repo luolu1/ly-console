@@ -13,6 +13,8 @@
 
 #### 修复
 
+- `install.sh` 的 `cleanup_legacy_service` 默认值为破坏性：非交互场景下 `read` 返回空即落入删除分支，会移除旧服务单元。现改为非交互跳过、交互默认 `N`。
+- `migrate_legacy_install` 在非交互且旧服务运行中时改为明确报错中止，避免脚本挂起或误停服务。
 - `install.sh` 的 `CONFIG_DIR` / `STATE_DIR` 原先指向 `/etc/ly-cloud`、`/var/lib/ly-cloud`，而后端实际读写 `/etc/ly-console`、`/var/lib/ly-console`，导致安装器创建的目录从未被使用。现已对齐为后端真实路径。
 
 ## v2.0.1

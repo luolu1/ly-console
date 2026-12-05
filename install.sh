@@ -401,10 +401,21 @@ cleanup_legacy_service() {
     local legacy_unit="/etc/systemd/system/${LEGACY_SERVICE_NAME}.service"
     [[ -f "$legacy_unit" ]] || return 0
 
-    warn "发现旧服务单元: ${legacy_unit}（指向已迁移目录，保留会导致重复后端）"
-    local ans
-    read -rp "移除旧服务单元? [Y/n]: " ans || true
-    [[ "$ans" =~ ^[Nn]$ ]] && { warn "已保留旧单元；请确认它不会与 ${SERVICE_NAME} 同时启动"; return 0; }
+    warn "发现旧服务单元: ${legacy_unit}（若其指向已迁移目录，保留会导致重复后端）"
+
+    if [[ ! -t 0 ]]; then
+        warn "非交互环境，跳过自动移除；请手动确认后执行:
+  systemctl disable --now ${LEGACY_SERVICE_NAME}
+  rm -f ${legacy_unit} && systemctl daemon-reload"
+        return 0
+    fi
+
+    local ans=""
+    read -rp "移除旧服务单元 ${legacy_unit}? [y/N]: " ans || ans=""
+    [[ "$ans" =~ ^[Yy]$ ]] || {
+        warn "已保留旧单元；请确认它不会与 ${SERVICE_NAME} 同时启动"
+        return 0
+    }
 
     systemctl stop "$LEGACY_SERVICE_NAME" 2>/dev/null || true
     systemctl disable "$LEGACY_SERVICE_NAME" 2>/dev/null || true
@@ -513,8 +524,13 @@ migrate_legacy_install() {
     warn "同名宿主上不允许同时运行两个后端实例（会重复恢复网桥/VPC/NAT）"
 
     if systemctl is-active --quiet "$legacy_service" 2>/dev/null; then
-        local ans
-        read -rp "需先停止旧服务 ${legacy_service} 才能迁移，继续? [y/N]: " ans || true
+        if [[ ! -t 0 ]]; then
+            die "旧服务 ${legacy_service} 正在运行，非交互模式不自动停止。请先手动执行:
+  systemctl disable --now ${legacy_service}
+然后重新运行本脚本"
+        fi
+        local ans=""
+        read -rp "需先停止旧服务 ${legacy_service} 才能迁移，继续? [y/N]: " ans || ans=""
         [[ "$ans" =~ ^[Yy]$ ]] || die "已取消；旧服务仍在运行，未做任何改动"
         info "停止旧服务: ${legacy_service}"
         systemctl stop "$legacy_service" || die "停止旧服务失败，请手动处理后重试"
