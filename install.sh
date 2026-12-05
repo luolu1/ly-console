@@ -555,6 +555,10 @@ migrate_legacy_install() {
         mv "$src_db" "$dst_db" || die "重命名数据库失败；目录已迁移，请手动将 ${src_db} 改名为 ${dst_db}"
         success "数据库已重命名: ly-console.db -> ly-cloud.db"
     fi
+    rm -f "${INSTALL_DIR}/data/ly-console.db-wal" "${INSTALL_DIR}/data/ly-console.db-shm"
+
+    # 必须就地修正：留到调用方后续步骤时，中途中止会留下不可启动的旧路径配置。
+    rewrite_env_paths
 
     success "目录迁移完成"
     OLD_LAYOUT_MIGRATED=1

@@ -1,5 +1,14 @@
 # Release Notes
 
+## v2.1.5
+
+Release date: 2026-12-05
+
+#### Fixed
+
+- `install.sh` left `.env` uncorrected after migration: `rewrite_env_paths` ran in `do_install` only after the interactive overwrite prompt, so any abort between the move and that step (e.g. `die` in non-interactive mode) left an unbootable state where the directory had moved but `KVM_DB_PATH` still pointed at the old layout. It is now rewritten inside the migration function.
+- Migration did not remove `ly-console.db-wal` / `ly-console.db-shm`: after the database rename these companions no longer matched the new filename and could confuse SQLite. They are now deleted during migration.
+
 ## v2.1.4
 
 Release date: 2026-12-04
