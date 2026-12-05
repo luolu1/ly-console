@@ -1,5 +1,13 @@
 # Release Notes
 
+## v2.1.4
+
+Release date: 2026-12-04
+
+#### Fixed
+
+- `install.sh` did not rewrite `KVM_MAINTENANCE_SERVICE_UNITS` during migration: the key still listed the legacy service, so maintenance mode would target the now-absent `ly-console.service`. It is now rewritten along with the other paths.
+
 ## v2.1.3
 
 Release date: 2026-12-04

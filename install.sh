@@ -575,6 +575,10 @@ rewrite_env_paths() {
         sed -i "s|^KVM_SERVICE_UNIT_NAME=${LEGACY_SERVICE_NAME}\.service|KVM_SERVICE_UNIT_NAME=${SERVICE_NAME}.service|" "$ENV_FILE"
         changed=1
     fi
+    if grep -q "^KVM_MAINTENANCE_SERVICE_UNITS=.*${LEGACY_SERVICE_NAME}\.service" "$ENV_FILE" 2>/dev/null; then
+        sed -i "/^KVM_MAINTENANCE_SERVICE_UNITS=/ s/${LEGACY_SERVICE_NAME}\.service/${SERVICE_NAME}.service/g" "$ENV_FILE"
+        changed=1
+    fi
     [[ "$changed" -eq 1 ]] && info "已更新 ${ENV_FILE} 中的旧路径"
     return 0
 }
