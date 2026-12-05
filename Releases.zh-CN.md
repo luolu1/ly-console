@@ -1,5 +1,13 @@
 # Release Notes
 
+## v2.1.3
+
+Release date: 2026-12-04
+
+#### Fixed
+
+- `install.sh` detected the two-database conflict after `mv`: aborting left the old directory already moved, producing a half-migrated state, and a re-run silently skipped the conflict because the legacy directory was gone. Detection now precedes `mv` so an abort leaves the layout untouched.
+
 ## v2.1.2
 
 Release date: 2026-12-04

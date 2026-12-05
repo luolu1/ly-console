@@ -538,17 +538,21 @@ migrate_legacy_install() {
         OLD_SERVICE_STOPPED=1
     fi
 
+    # 必须前置于 mv：否则中止时旧目录已被移走，重跑会静默跳过该冲突。
+    local legacy_db="${LEGACY_INSTALL_DIR}/data/ly-console.db"
+    local legacy_db_new_name="${LEGACY_INSTALL_DIR}/data/ly-cloud.db"
+    if [[ -f "$legacy_db" && -f "$legacy_db_new_name" ]]; then
+        die "检测到两个数据库文件（${legacy_db} 与 ${legacy_db_new_name}），请人工确认保留哪个后重试"
+    fi
+
     info "迁移 ${LEGACY_INSTALL_DIR} -> ${INSTALL_DIR}"
     mkdir -p "$(dirname "$INSTALL_DIR")"
     mv "$LEGACY_INSTALL_DIR" "$INSTALL_DIR" || die "迁移目录失败"
 
-    local legacy_db="${INSTALL_DIR}/data/ly-console.db"
-    local new_db="${INSTALL_DIR}/data/ly-cloud.db"
-    if [[ -f "$legacy_db" && -f "$new_db" ]]; then
-        die "检测到两个数据库文件（${legacy_db} 与 ${new_db}），请人工确认保留哪个后重试"
-    fi
-    if [[ -f "$legacy_db" ]]; then
-        mv "$legacy_db" "$new_db" || die "重命名数据库失败；目录已迁移，请手动处理 dbs"
+    local src_db="${INSTALL_DIR}/data/ly-console.db"
+    local dst_db="${INSTALL_DIR}/data/ly-cloud.db"
+    if [[ -f "$src_db" ]]; then
+        mv "$src_db" "$dst_db" || die "重命名数据库失败；目录已迁移，请手动将 ${src_db} 改名为 ${dst_db}"
         success "数据库已重命名: ly-console.db -> ly-cloud.db"
     fi
 
