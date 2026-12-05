@@ -1,6 +1,6 @@
 # Release Notes
 
-## v2.1.0
+## v2.1.1
 
 Release date: 2026-12-04
 
