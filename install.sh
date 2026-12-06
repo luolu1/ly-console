@@ -11,6 +11,7 @@
 #   bash install.sh --update         更新到最新版本
 #   bash install.sh --uninstall      卸载
 #   bash install.sh --version v2.0.0 指定版本
+#   bash install.sh --port 9090      指定面板端口（安装或更新时生效）
 # ============================================================
 
 set -Eeuo pipefail
@@ -461,6 +462,33 @@ verify_install() {
 }
 
 choose_port() {
+    if [[ -n "${CLI_PORT:-}" ]]; then
+        local p="$CLI_PORT"
+        if ! [[ "$p" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
+            die "端口非法: ${p}（需 1-65535）"
+        fi
+        if port_in_use "$p"; then
+            die "端口 ${p} 已被占用，请换一个：--port <端口>"
+        fi
+        CHOSEN_PORT="$p"
+        info "使用指定端口: ${p}"
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        local p="$DEFAULT_PORT"
+        while port_in_use "$p" && (( p < 65535 )); do
+            warn "端口 ${p} 已被占用，尝试 $((p + 1))"
+            p=$((p + 1))
+        done
+        if port_in_use "$p"; then
+            die "从 ${DEFAULT_PORT} 起未找到可用端口，请用 --port <端口> 指定"
+        fi
+        CHOSEN_PORT="$p"
+        info "非交互模式，自动选择端口: ${p}"
+        return 0
+    fi
+
     local port=""
     while [[ -z "$port" ]]; do
         local input
@@ -470,13 +498,40 @@ choose_port() {
             warn "端口非法，请输入 1-65535"
             continue
         fi
-        if ss -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${input}$"; then
+        if port_in_use "$input"; then
             warn "端口 ${input} 已被占用，请换一个"
             continue
         fi
         port="$input"
     done
     CHOSEN_PORT="$port"
+}
+
+port_in_use() {
+    ss -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${1}$"
+}
+
+apply_cli_port() {
+    [[ -n "${CLI_PORT:-}" && -f "$ENV_FILE" ]] || return 0
+    local p="$CLI_PORT"
+    if ! [[ "$p" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
+        die "端口非法: ${p}（需 1-65535）"
+    fi
+    local current
+    current="$(read_port)"
+    if [[ "$p" == "$current" ]]; then
+        info "面板端口保持 ${p}"
+        return 0
+    fi
+    if port_in_use "$p"; then
+        die "端口 ${p} 已被占用，请换一个：--port <端口>"
+    fi
+    if grep -q '^KVM_PORT=' "$ENV_FILE"; then
+        sed -i "s|^KVM_PORT=.*|KVM_PORT=${p}|" "$ENV_FILE"
+    else
+        printf '\nKVM_PORT=%s\n' "$p" >> "$ENV_FILE"
+    fi
+    success "面板端口已改为 ${p}"
 }
 
 print_result() {
@@ -615,6 +670,7 @@ do_install() {
     else
         info "保留现有配置: ${ENV_FILE}"
         rewrite_env_paths
+        apply_cli_port
     fi
 
     write_service
@@ -634,6 +690,7 @@ do_update() {
     info "停止服务..."
     systemctl stop "$SERVICE_NAME" 2>/dev/null || true
     deploy_files
+    apply_cli_port
     write_service
     start_service
     success "更新完成: ${RELEASE_TAG}"
@@ -663,6 +720,7 @@ main() {
             --update)    MODE="update"; shift ;;
             --uninstall) MODE="uninstall"; shift ;;
             --version)   RELEASE_TAG="${2:-}"; shift 2 ;;
+            --port)      CLI_PORT="${2:-}"; shift 2 ;;
             -h|--help)
                 sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'
                 exit 0 ;;

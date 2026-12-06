@@ -1,5 +1,18 @@
 # Release Notes
 
+## v2.1.6
+
+Release date: 2026-12-05
+
+#### Added
+
+- Installer now supports `--port <N>`: set the panel port at install or update time; an occupied port fails with a clear error instead of looping.
+- Non-interactive (piped/unattended) fresh installs auto-increment past an occupied default port 8080 (8081, 8082…) and report the final port.
+
+#### Fixed
+
+- `choose_port` looped forever printing "port in use" when non-interactive input was exhausted. The non-interactive path now decides once and never hangs.
+
 ## v2.1.5
 
 Release date: 2026-12-05
