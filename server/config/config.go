@@ -22,6 +22,8 @@ const (
 type Config struct {
 	// 服务端口
 	Port int `json:"port"`
+	// 面板监听地址：空、"0.0.0.0" 或 "::" 表示全部接口（双栈）；否则绑定指定 IP
+	ListenHost string `json:"listen_host"`
 	// 数据库路径
 	DBPath string `json:"db_path"`
 	// JWT 密钥
@@ -231,6 +233,7 @@ func Init() {
 	templateDir := getEnv("KVM_TEMPLATE_DIR", "/var/lib/libvirt/images/templates")
 	GlobalConfig = &Config{
 		Port:                                 getEnvInt("KVM_PORT", 8080),
+		ListenHost:                           getEnv("KVM_LISTEN_HOST", ""),
 		DBPath:                               getEnv("KVM_DB_PATH", "./data/ly-cloud.db"),
 		JWTSecret:                            getEnv("KVM_JWT_SECRET", defaultJWTSecret),
 		VMCredentialSecret:                   getEnv("KVM_VM_CREDENTIAL_SECRET", ""),

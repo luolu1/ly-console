@@ -1,5 +1,21 @@
 # 发布记录
 
+## v2.1.7
+
+Release date: 2026-12-05
+
+#### Added
+
+- Interactive installer prompts for **listen address** (`--host`), **panel port** (`--port`) and the **public access** switch; unattended installs accept `--host` / `--port` / `--no-public-access`.
+- New `KVM_LISTEN_HOST`: defaults to `0.0.0.0` (all interfaces); can bind a specific IPv4/IPv6 address.
+- Fresh installs now enable **public access** by default (`KVM_PUBLIC_ACCESS_ENABLED=true`), so `{"code":403,"message":"公网访问已关闭"}` no longer appears; disable with `--no-public-access`.
+- The installer now installs the `sqlite3` CLI used to sync panel settings (required by the management script).
+
+#### Fixed
+
+- `--update --port/--host` on an existing instance now also updates `service_port` in the database, so the change is not silently overridden by persisted settings.
+- Port-conflict detection is bind-address aware and ignores the instance's own service that is about to restart.
+
 ## v2.1.6
 
 发布日期：2026-12-05

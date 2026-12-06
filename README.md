@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/luolu1/ly-console/main/install.sh |
 1. **识别系统**：自动判断 `apt` / `dnf` / `yum` 包管理器与 CPU 架构（`x86_64` / `aarch64`）。
 2. **安装宿主依赖**：KVM、libvirt、QEMU、Open vSwitch、dnsmasq、libguestfs、nftables 等，缺少的包会自动安装。
 3. **下载预编译包**：从本仓库 Releases 拉取对应架构的静态二进制包，无需在服务器上编译。
-4. **生成配置**：自动生成随机管理员密码与 JWT / 加密密钥，写入权限为 `600` 的 `.env`。
+4. **生成配置**：自动生成随机管理员密码与 JWT / 加密密钥，写入权限为 `600` 的 `.env`；安装时交互设置**监听地址**（默认 `0.0.0.0`，即全部网卡）、**面板端口**（默认 `8080`，被占用时自动避让）和**是否开启公网访问**（默认开启）。
 5. **注册并启动服务**：创建 `ly-cloud.service` 并设置为开机自启。
 6. **健康检查**：轮询版本接口，确认服务真正可用后输出访问地址与管理员密码。
 
@@ -67,7 +67,9 @@ curl -fsSL https://raw.githubusercontent.com/luolu1/ly-console/main/install.sh |
 ════════════════════════════════════════════════
 ly-cloud 安装完成
 ════════════════════════════════════════════════
+  监听地址:  0.0.0.0:8080
   访问地址:  http://<你的服务器IP>:8080
+  公网访问:  已开启
   安装目录:  /opt/ly-cloud
   配置文件:  /opt/ly-cloud/.env
   数据库:    /opt/ly-cloud/data/ly-cloud.db
@@ -88,6 +90,10 @@ curl -fsSL https://raw.githubusercontent.com/luolu1/ly-console/main/install.sh |
 sudo bash install.sh --install      # 安装
 sudo bash install.sh --update       # 更新到最新版本
 sudo bash install.sh --uninstall    # 卸载（保留数据）
+
+# 非交互指定监听地址 / 端口 / 关闭公网访问（安装或更新时生效）
+sudo bash install.sh --install --host 0.0.0.0 --port 9090
+sudo bash install.sh --update  --port 9090 --no-public-access
 ```
 
 也可以直接从 Releases 手动部署：

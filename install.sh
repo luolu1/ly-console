@@ -4,14 +4,17 @@
 #
 # 后端以 CGO 静态链接发布，不含 glibc / sqlite3 运行时依赖；
 # 本脚本负责宿主机侧依赖（KVM、libvirt、OVS、dnsmasq 等）与下载部署。
+# sqlite3 命令行仅用于面板管理脚本读写系统设置，不参与后端运行。
 #
 # 用法:
-#   bash install.sh                  交互式菜单
+#   bash install.sh                  交互式菜单（安装时交互设置监听地址/端口/公网访问）
 #   bash install.sh --install        直接安装
 #   bash install.sh --update         更新到最新版本
 #   bash install.sh --uninstall      卸载
 #   bash install.sh --version v2.0.0 指定版本
-#   bash install.sh --port 9090      指定面板端口（安装或更新时生效）
+#   bash install.sh --host 0.0.0.0   指定监听地址（0.0.0.0=全部网卡）
+#   bash install.sh --port 9090      指定面板端口
+#   bash install.sh --no-public-access  关闭公网访问（默认开启）
 # ============================================================
 
 set -Eeuo pipefail
@@ -42,6 +45,11 @@ RELEASE_TAG=""
 DEFAULT_PORT="8080"
 
 CHOSEN_PORT=""
+CHOSEN_HOST=""
+PUBLIC_ACCESS="false"
+CLI_HOST=""
+CLI_PORT=""
+CLI_PUBLIC_ACCESS=""
 INITIAL_ADMIN_PASS=""
 OLD_SERVICE_STOPPED=0
 OLD_LAYOUT_MIGRATED=0
@@ -55,7 +63,7 @@ APT_DEPS=(
     virtinst libguestfs-tools
     genisoimage ntfs-3g cloud-image-utils
     lvm2 quota e2fsprogs
-    nftables iptables iproute2
+    nftables iptables iproute2 sqlite3
     sshpass conntrack parted dmidecode
 )
 
@@ -309,6 +317,8 @@ detect_host_ip() {
 
 write_env() {
     local port="$1"
+    local host="${2:-0.0.0.0}"
+    local public="${3:-false}"
     info "生成配置: ${ENV_FILE}"
     local jwt cred sec admin_pass
     jwt="$(rand_secret 32)"
@@ -321,10 +331,11 @@ write_env() {
 # ly-cloud 配置文件
 # 含密钥，权限应为 600，请勿提交到版本库
 
+KVM_LISTEN_HOST=${host}
 KVM_PORT=${port}
 KVM_DB_PATH=${DB_PATH}
 KVM_SITE_TITLE=ly-cloud
-KVM_PUBLIC_ACCESS_ENABLED=false
+KVM_PUBLIC_ACCESS_ENABLED=${public}
 KVM_DEVELOPMENT_MODE=false
 
 KVM_ADMIN_USER=admin
@@ -441,34 +452,152 @@ start_service() {
     exit 1
 }
 
-read_port() {
-    grep -oP '^KVM_PORT=\K.*' "$ENV_FILE" 2>/dev/null | tr -d "'\"" || echo "$DEFAULT_PORT"
+env_value() {
+    local v
+    v="$(grep -oP "^${1}=\K.*" "$ENV_FILE" 2>/dev/null | tail -1 | tr -d "'\"" || true)"
+    printf '%s' "${v:-${2:-}}"
 }
 
-verify_install() {
-    local port
-    port="$(read_port)"
-    info "验证服务响应..."
-    local i
-    for i in $(seq 1 40); do
-        if curl -fsS --max-time 3 "http://127.0.0.1:${port}/api/public/version" >/dev/null 2>&1; then
-            success "接口响应正常"
-            return 0
-        fi
-        sleep 1
+read_port() {
+    env_value KVM_PORT "$DEFAULT_PORT"
+}
+
+read_listen_host() {
+    env_value KVM_LISTEN_HOST "0.0.0.0"
+}
+
+valid_port() {
+    [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
+
+valid_ipv4() {
+    local ip="$1" o
+    [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+    for o in ${ip//./ }; do
+        (( 10#$o <= 255 )) || return 1
     done
-    warn "端口 ${port} 暂未响应，请查看日志: journalctl -u ${SERVICE_NAME} -f"
-    return 1
+}
+
+valid_ipv6() {
+    local s="$1" compressed=0 total=0 g l r
+    [[ "$s" == *:* && "$s" =~ ^[0-9A-Fa-f:.]+$ && "$s" != *":::"* ]] || return 1
+    if [[ "$s" == *"::"* ]]; then
+        compressed=1
+        l="${s%%::*}"
+        r="${s#*::}"
+        [[ "$r" == *"::"* ]] && return 1
+        if [[ -z "$l" ]]; then
+            s="$r"
+        elif [[ -z "$r" ]]; then
+            s="$l"
+        else
+            s="${l}:${r}"
+        fi
+    fi
+    if [[ -z "$s" ]]; then
+        (( compressed )) && return 0
+        return 1
+    fi
+    while [[ -n "$s" ]]; do
+        g="${s%%:*}"
+        if [[ "$s" == *:* ]]; then
+            [[ "$g" =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+            s="${s#*:}"
+            total=$((total + 1))
+        else
+            if valid_ipv4 "$g"; then
+                total=$((total + 2))
+            else
+                [[ "$g" =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+                total=$((total + 1))
+            fi
+            s=""
+        fi
+    done
+    if (( compressed )); then (( total < 8 )); else (( total == 8 )); fi
+}
+
+valid_listen_host() {
+    valid_ipv4 "$1" || valid_ipv6 "$1"
+}
+
+is_wildcard_host() {
+    [[ -z "${1:-}" || "$1" == "0.0.0.0" || "$1" == "::" ]]
+}
+
+same_bind_host() {
+    if is_wildcard_host "$1" && is_wildcard_host "$2"; then
+        return 0
+    fi
+    [[ "$1" == "$2" ]]
+}
+
+url_host() {
+    if [[ "$1" == *:* && "$1" != *"["* ]]; then
+        printf '[%s]' "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+probe_host() {
+    if is_wildcard_host "$1"; then
+        printf '127.0.0.1'
+    else
+        url_host "$1"
+    fi
+}
+
+port_in_use() {
+    local port="$1" host="${2:-}" own_pid=0
+    own_pid="$(systemctl show -p MainPID --value "$SERVICE_NAME" 2>/dev/null || true)"
+    [[ "$own_pid" =~ ^[0-9]+$ ]] || own_pid=0
+    ss -H -tlnp 2>/dev/null | awk -v port="$port" -v host="$host" -v own="$own_pid" '
+        {
+            if (own > 0 && $0 ~ ("pid=" own ",")) next
+            n = split($4, a, ":")
+            if (n < 2 || a[n] != port) next
+            addr = substr($4, 1, length($4) - length(port) - 1)
+            gsub(/^\[|\]$/, "", addr)
+            if (host == "" || host == "0.0.0.0" || host == "::") { found = 1; exit }
+            if (addr == "*" || addr == "0.0.0.0" || addr == "::" || addr == host) { found = 1; exit }
+        }
+        END { exit !found }
+    '
+}
+
+choose_listen_host() {
+    if [[ -n "${CLI_HOST:-}" ]]; then
+        valid_listen_host "$CLI_HOST" || die "监听地址非法: ${CLI_HOST}（请输入 IPv4 或 IPv6，如 0.0.0.0）"
+        CHOSEN_HOST="$CLI_HOST"
+        info "使用指定监听地址: ${CHOSEN_HOST}"
+        return 0
+    fi
+    if [[ ! -t 0 ]]; then
+        CHOSEN_HOST="0.0.0.0"
+        return 0
+    fi
+    local host=""
+    while [[ -z "$host" ]]; do
+        local input
+        read -rp "监听地址 [0.0.0.0 = 全部网卡]: " input || true
+        input="$(printf '%s' "$input" | tr -d '[:space:]')"
+        host="${input:-0.0.0.0}"
+        if ! valid_listen_host "$host"; then
+            warn "监听地址非法，请输入 IPv4 或 IPv6 地址（如 0.0.0.0、192.168.1.10）"
+            host=""
+        fi
+    done
+    CHOSEN_HOST="$host"
 }
 
 choose_port() {
+    local host="${1:-0.0.0.0}"
     if [[ -n "${CLI_PORT:-}" ]]; then
         local p="$CLI_PORT"
-        if ! [[ "$p" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
-            die "端口非法: ${p}（需 1-65535）"
-        fi
-        if port_in_use "$p"; then
-            die "端口 ${p} 已被占用，请换一个：--port <端口>"
+        valid_port "$p" || die "端口非法: ${p}（需 1-65535）"
+        if port_in_use "$p" "$host"; then
+            die "端口 ${p} 在 ${host} 上已被占用，请换一个：--port <端口>"
         fi
         CHOSEN_PORT="$p"
         info "使用指定端口: ${p}"
@@ -477,11 +606,11 @@ choose_port() {
 
     if [[ ! -t 0 ]]; then
         local p="$DEFAULT_PORT"
-        while port_in_use "$p" && (( p < 65535 )); do
+        while port_in_use "$p" "$host" && (( p < 65535 )); do
             warn "端口 ${p} 已被占用，尝试 $((p + 1))"
             p=$((p + 1))
         done
-        if port_in_use "$p"; then
+        if port_in_use "$p" "$host"; then
             die "从 ${DEFAULT_PORT} 起未找到可用端口，请用 --port <端口> 指定"
         fi
         CHOSEN_PORT="$p"
@@ -494,11 +623,11 @@ choose_port() {
         local input
         read -rp "面板端口 [${DEFAULT_PORT}]: " input || true
         input="${input:-$DEFAULT_PORT}"
-        if ! [[ "$input" =~ ^[0-9]+$ ]] || (( input < 1 || input > 65535 )); then
+        if ! valid_port "$input"; then
             warn "端口非法，请输入 1-65535"
             continue
         fi
-        if port_in_use "$input"; then
+        if port_in_use "$input" "$host"; then
             warn "端口 ${input} 已被占用，请换一个"
             continue
         fi
@@ -507,42 +636,134 @@ choose_port() {
     CHOSEN_PORT="$port"
 }
 
-port_in_use() {
-    ss -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${1}$"
-}
-
-apply_cli_port() {
-    [[ -n "${CLI_PORT:-}" && -f "$ENV_FILE" ]] || return 0
-    local p="$CLI_PORT"
-    if ! [[ "$p" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
-        die "端口非法: ${p}（需 1-65535）"
-    fi
-    local current
-    current="$(read_port)"
-    if [[ "$p" == "$current" ]]; then
-        info "面板端口保持 ${p}"
+choose_public_access() {
+    case "${CLI_PUBLIC_ACCESS:-}" in
+        true|false)
+            PUBLIC_ACCESS="$CLI_PUBLIC_ACCESS"
+            return 0 ;;
+    esac
+    if [[ ! -t 0 ]]; then
+        PUBLIC_ACCESS="true"
         return 0
     fi
-    if port_in_use "$p"; then
-        die "端口 ${p} 已被占用，请换一个：--port <端口>"
-    fi
-    if grep -q '^KVM_PORT=' "$ENV_FILE"; then
-        sed -i "s|^KVM_PORT=.*|KVM_PORT=${p}|" "$ENV_FILE"
+    local input
+    read -rp "允许公网访问（非局域网可直接打开面板）? [Y/n]: " input || true
+    case "$input" in
+        n|N) PUBLIC_ACCESS="false" ;;
+        *) PUBLIC_ACCESS="true" ;;
+    esac
+}
+
+set_env_value() {
+    local key="$1" value="$2"
+    if grep -q "^${key}=" "$ENV_FILE"; then
+        sed -i "s|^${key}=.*|${key}=${value}|" "$ENV_FILE"
     else
-        printf '\nKVM_PORT=%s\n' "$p" >> "$ENV_FILE"
+        printf '%s=%s\n' "$key" "$value" >> "$ENV_FILE"
     fi
-    success "面板端口已改为 ${p}"
+}
+
+db_set_public_access() {
+    local enabled="$1" db
+    db="$(env_value KVM_DB_PATH "$DB_PATH")"
+    [[ -f "$db" ]] || return 0
+    if ! command -v sqlite3 >/dev/null 2>&1; then
+        warn "未找到 sqlite3，无法同步数据库中的公网访问状态"
+        return 0
+    fi
+    sqlite3 -cmd ".timeout 5000" "$db" \
+        "INSERT INTO system_settings(key, value) VALUES ('public_access_enabled', '${enabled}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;" \
+        || warn "同步数据库公网访问状态失败"
+}
+
+db_set_service_port() {
+    local port="$1" db
+    db="$(env_value KVM_DB_PATH "$DB_PATH")"
+    [[ -f "$db" ]] || return 0
+    if ! command -v sqlite3 >/dev/null 2>&1; then
+        warn "未找到 sqlite3，若曾在面板中改过端口，请到面板同步修改"
+        return 0
+    fi
+    sqlite3 -cmd ".timeout 5000" "$db" \
+        "UPDATE system_settings SET value='${port}' WHERE key='service_port';" \
+        || warn "同步数据库端口失败"
+}
+
+apply_cli_overrides() {
+    [[ -f "$ENV_FILE" ]] || return 0
+    [[ -n "${CLI_HOST:-}${CLI_PORT:-}${CLI_PUBLIC_ACCESS:-}" ]] || return 0
+    local cur_host cur_port new_host new_port cur_public new_public
+    cur_host="$(read_listen_host)"
+    cur_port="$(read_port)"
+    cur_public="$(env_value KVM_PUBLIC_ACCESS_ENABLED false)"
+    new_host="${CLI_HOST:-$cur_host}"
+    new_port="${CLI_PORT:-$cur_port}"
+    new_public="${CLI_PUBLIC_ACCESS:-$cur_public}"
+
+    valid_listen_host "$new_host" || die "监听地址非法: ${new_host}"
+    valid_port "$new_port" || die "端口非法: ${new_port}（需 1-65535）"
+
+    if same_bind_host "$new_host" "$cur_host" && [[ "$new_port" == "$cur_port" ]]; then
+        info "监听地址保持 ${cur_host}:${cur_port}"
+    else
+        if port_in_use "$new_port" "$new_host"; then
+            die "监听地址 ${new_host}:${new_port} 已被占用，请换一个"
+        fi
+        set_env_value KVM_LISTEN_HOST "$new_host"
+        set_env_value KVM_PORT "$new_port"
+        db_set_service_port "$new_port"
+        success "监听地址已改为 ${new_host}:${new_port}（重启服务后生效）"
+    fi
+
+    if [[ "$new_public" != "$cur_public" ]]; then
+        set_env_value KVM_PUBLIC_ACCESS_ENABLED "$new_public"
+        db_set_public_access "$new_public"
+        if [[ "$new_public" == "true" ]]; then
+            success "已开启公网访问（请尽快设置复杂密码并启用 2FA）"
+        else
+            success "已关闭公网访问"
+        fi
+    fi
+}
+
+verify_install() {
+    local port host
+    port="$(read_port)"
+    host="$(probe_host "$(read_listen_host)")"
+    info "验证服务响应..."
+    local i
+    for i in $(seq 1 40); do
+        if curl -fsS --max-time 3 "http://${host}:${port}/api/public/version" >/dev/null 2>&1; then
+            success "接口响应正常"
+            return 0
+        fi
+        sleep 1
+    done
+    warn "端口 ${port} 暂未响应，请查看日志: journalctl -u ${SERVICE_NAME} -f"
+    return 1
 }
 
 print_result() {
-    local port host_ip
+    local port listen_host access_host public
     port="$(read_port)"
-    host_ip="$(detect_host_ip)"
+    listen_host="$(read_listen_host)"
+    public="$(env_value KVM_PUBLIC_ACCESS_ENABLED false)"
+    if is_wildcard_host "$listen_host"; then
+        access_host="$(detect_host_ip)"
+    else
+        access_host="$(url_host "$listen_host")"
+    fi
     echo ""
     echo -e "${CYAN}════════════════════════════════════════════════${NC}"
     success "ly-cloud 安装完成"
     echo -e "${CYAN}════════════════════════════════════════════════${NC}"
-    echo "  访问地址:  http://${host_ip}:${port}"
+    echo "  监听地址:  ${listen_host}:${port}"
+    echo "  访问地址:  http://${access_host}:${port}"
+    if [[ "$public" == "true" ]]; then
+        echo -e "  公网访问:  ${GREEN}已开启${NC}"
+    else
+        echo -e "  公网访问:  ${YELLOW}已关闭${NC}（仅局域网可打开，可在面板或 ${MANAGE_COMMAND} 中开启）"
+    fi
     echo "  安装目录:  ${INSTALL_DIR}"
     echo "  配置文件:  ${ENV_FILE}"
     echo "  数据库:    ${DB_PATH}"
@@ -553,6 +774,9 @@ print_result() {
         echo "    用户名:  admin"
         echo "    密码:    ${INITIAL_ADMIN_PASS}"
         echo -e "  ${YELLOW}首次登录后请立即修改密码${NC}"
+        if [[ "$public" == "true" ]]; then
+            echo -e "  ${YELLOW}公网访问已开启：请立即修改密码并启用 2FA${NC}"
+        fi
         echo ""
     fi
     echo "  常用命令:"
@@ -665,12 +889,14 @@ do_install() {
     deploy_files
 
     if [[ ! -f "$ENV_FILE" ]]; then
-        choose_port
-        write_env "$CHOSEN_PORT"
+        choose_listen_host
+        choose_port "$CHOSEN_HOST"
+        choose_public_access
+        write_env "$CHOSEN_PORT" "$CHOSEN_HOST" "$PUBLIC_ACCESS"
     else
         info "保留现有配置: ${ENV_FILE}"
         rewrite_env_paths
-        apply_cli_port
+        apply_cli_overrides
     fi
 
     write_service
@@ -690,7 +916,7 @@ do_update() {
     info "停止服务..."
     systemctl stop "$SERVICE_NAME" 2>/dev/null || true
     deploy_files
-    apply_cli_port
+    apply_cli_overrides
     write_service
     start_service
     success "更新完成: ${RELEASE_TAG}"
@@ -720,9 +946,16 @@ main() {
             --update)    MODE="update"; shift ;;
             --uninstall) MODE="uninstall"; shift ;;
             --version)   RELEASE_TAG="${2:-}"; shift 2 ;;
-            --port)      CLI_PORT="${2:-}"; shift 2 ;;
+            --host)
+                [[ -n "${2:-}" ]] || die "--host 需要一个监听地址"
+                CLI_HOST="$2"; shift 2 ;;
+            --port)
+                [[ -n "${2:-}" ]] || die "--port 需要一个端口号"
+                CLI_PORT="$2"; shift 2 ;;
+            --enable-public-access) CLI_PUBLIC_ACCESS="true"; shift ;;
+            --no-public-access)     CLI_PUBLIC_ACCESS="false"; shift ;;
             -h|--help)
-                sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'
+                sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
                 exit 0 ;;
             *) error "未知参数: $1"; exit 1 ;;
         esac
