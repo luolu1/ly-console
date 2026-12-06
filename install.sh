@@ -181,6 +181,14 @@ pkg_install() {
     fi
 }
 
+ensure_sqlite3() {
+    command -v sqlite3 >/dev/null 2>&1 && return 0
+    info "安装 sqlite3 命令行（用于同步面板设置）..."
+    [[ "$PKG_MGR" == "apt" ]] && DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
+    pkg_install sqlite3 >/dev/null 2>&1 || true
+    command -v sqlite3 >/dev/null 2>&1
+}
+
 install_deps() {
     info "检查宿主机依赖..."
     local deps=("${APT_DEPS[@]}")
@@ -667,26 +675,18 @@ db_set_public_access() {
     local enabled="$1" db
     db="$(env_value KVM_DB_PATH "$DB_PATH")"
     [[ -f "$db" ]] || return 0
-    if ! command -v sqlite3 >/dev/null 2>&1; then
-        warn "未找到 sqlite3，无法同步数据库中的公网访问状态"
-        return 0
-    fi
+    command -v sqlite3 >/dev/null 2>&1 || return 1
     sqlite3 -cmd ".timeout 5000" "$db" \
-        "INSERT INTO system_settings(key, value) VALUES ('public_access_enabled', '${enabled}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;" \
-        || warn "同步数据库公网访问状态失败"
+        "INSERT INTO system_settings(key, value) VALUES ('public_access_enabled', '${enabled}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;" >/dev/null 2>&1 || return 1
 }
 
 db_set_service_port() {
     local port="$1" db
     db="$(env_value KVM_DB_PATH "$DB_PATH")"
     [[ -f "$db" ]] || return 0
-    if ! command -v sqlite3 >/dev/null 2>&1; then
-        warn "未找到 sqlite3，若曾在面板中改过端口，请到面板同步修改"
-        return 0
-    fi
+    command -v sqlite3 >/dev/null 2>&1 || return 1
     sqlite3 -cmd ".timeout 5000" "$db" \
-        "UPDATE system_settings SET value='${port}' WHERE key='service_port';" \
-        || warn "同步数据库端口失败"
+        "UPDATE system_settings SET value='${port}' WHERE key='service_port';" >/dev/null 2>&1 || return 1
 }
 
 apply_cli_overrides() {
@@ -711,14 +711,21 @@ apply_cli_overrides() {
         fi
         set_env_value KVM_LISTEN_HOST "$new_host"
         set_env_value KVM_PORT "$new_port"
-        db_set_service_port "$new_port"
-        success "监听地址已改为 ${new_host}:${new_port}（重启服务后生效）"
+        if db_set_service_port "$new_port"; then
+            success "监听地址已改为 ${new_host}:${new_port}（重启服务后生效）"
+        else
+            warn "已写入 .env，但未能同步数据库；若端口未变化，请运行 sudo ${MANAGE_COMMAND} 修改端口"
+        fi
     fi
 
     if [[ "$new_public" != "$cur_public" ]]; then
         set_env_value KVM_PUBLIC_ACCESS_ENABLED "$new_public"
-        db_set_public_access "$new_public"
-        if [[ "$new_public" == "true" ]]; then
+        local synced=1
+        db_set_public_access "$new_public" || synced=0
+        if [[ "$synced" -ne 1 ]]; then
+            warn "已写入 .env，但未能同步数据库设置"
+            warn "若面板仍提示「公网访问已关闭」，请运行: sudo ${MANAGE_COMMAND} → 开启公网访问"
+        elif [[ "$new_public" == "true" ]]; then
             success "已开启公网访问（请尽快设置复杂密码并启用 2FA）"
         else
             success "已关闭公网访问"
@@ -911,6 +918,7 @@ do_update() {
     detect_os
     detect_arch
     [[ -f "$ENV_FILE" ]] || die "未检测到已安装实例（${ENV_FILE} 不存在），请先执行安装"
+    ensure_sqlite3 || warn "sqlite3 不可用，若需同步面板设置将跳过数据库写入"
     resolve_release_tag
     download_package
     info "停止服务..."

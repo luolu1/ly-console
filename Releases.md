@@ -1,5 +1,13 @@
 # 发布记录
 
+## v2.1.8
+
+Release date: 2026-12-05
+
+#### Fixed
+
+- `--update` never installed dependencies, so a missing `sqlite3` CLI silently skipped syncing `public_access_enabled` / `service_port` to the database while still reporting success. Updates now install `sqlite3` when missing and clearly distinguish a synced result from an `.env`-only write, with remediation guidance.
+
 ## v2.1.7
 
 Release date: 2026-12-05
