@@ -367,8 +367,11 @@ ensure_dirs() {
     mkdir -p "$INSTALL_DIR"/{data,log} \
              "$CONFIG_DIR"/{ovs,vpc,bridges} \
              "$STATE_DIR" \
-             /etc/kvm-portforward
+             /etc/kvm-portforward \
+             /var/lib/libvirt/images/templates
     chmod 700 "$INSTALL_DIR/data"
+    chown libvirt-qemu:kvm /var/lib/libvirt/images/templates 2>/dev/null || true
+    chmod 755 /var/lib/libvirt/images/templates 2>/dev/null || true
 }
 
 deploy_files() {
