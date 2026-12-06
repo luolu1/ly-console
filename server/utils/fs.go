@@ -99,6 +99,32 @@ func ResolvePlatformUserIDs(username string) (uid, gid int, err error) {
 	return 0, 0, fmt.Errorf("查找用户 %s（Linux 名 %s）失败: %w", username, linuxName, err)
 }
 
+// userAddArgs 生成创建平台系统用户的 useradd 参数。
+// 优先复用同名主组（很多发行版预置 admin 等系统组，重复建组会导致 useradd 退出码 9）；
+// 否则用 -U 显式创建同名用户组，行为不随 login.defs 的 USERGROUPS_ENAB 漂移。
+func userAddArgs(linuxName string) []string {
+	if _, err := user.LookupGroup(linuxName); err == nil {
+		return []string{"-m", "-g", linuxName, "-s", nologinShell, linuxName}
+	}
+	return []string{"-m", "-U", "-s", nologinShell, linuxName}
+}
+
+// createLinuxUser 创建 Linux 账号；组在检查与执行之间被创建（竞争）导致失败时用 -g 重试一次。
+func createLinuxUser(linuxName string) error {
+	if output, err := exec.Command("useradd", userAddArgs(linuxName)...).CombinedOutput(); err == nil {
+		return nil
+	} else {
+		if _, gerr := user.LookupGroup(linuxName); gerr != nil {
+			return fmt.Errorf("%s", strings.TrimSpace(string(output)))
+		}
+		output2, err2 := exec.Command("useradd", "-m", "-g", linuxName, "-s", nologinShell, linuxName).CombinedOutput()
+		if err2 != nil {
+			return fmt.Errorf("%s", strings.TrimSpace(string(output2)))
+		}
+		return nil
+	}
+}
+
 // EnsurePlatformLinuxUser 保证平台用户名有一个可用的 Linux 账号，返回其 Linux 名与 UID/GID。
 //
 // 平台允许用户名含 @ 等字符，但 useradd 会拒绝，因此实际创建的是 LinuxName 映射名。
@@ -110,11 +136,11 @@ func EnsurePlatformLinuxUser(username string) (string, int, int, error) {
 	if uid, gid, err := ResolvePlatformUserIDs(username); err == nil {
 		return linuxName, uid, gid, nil
 	}
-	if output, err := exec.Command("useradd", "-m", "-s", nologinShell, linuxName).CombinedOutput(); err != nil {
+	if err := createLinuxUser(linuxName); err != nil {
 		if uid, gid, lookupErr := ResolvePlatformUserIDs(username); lookupErr == nil {
 			return linuxName, uid, gid, nil
 		}
-		return "", 0, 0, fmt.Errorf("创建系统用户 %s 失败: %w: %s", linuxName, err, strings.TrimSpace(string(output)))
+		return "", 0, 0, fmt.Errorf("创建系统用户 %s 失败: %w", linuxName, err)
 	}
 	uid, gid, err := ResolvePlatformUserIDs(username)
 	if err != nil {

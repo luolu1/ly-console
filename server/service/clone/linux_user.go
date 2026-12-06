@@ -68,7 +68,11 @@ if ! id "$NEW" >/dev/null 2>&1; then
       find /etc/sudoers.d -type f -exec sed -i "s/$OLD/$NEW/g" {} \;
     fi
   else
-    useradd -m -s /bin/bash "$NEW"
+    if getent group "$NEW" >/dev/null 2>&1; then
+      useradd -m -s /bin/bash -g "$NEW" "$NEW"
+    else
+      useradd -m -s /bin/bash -U "$NEW" "$NEW"
+    fi
   fi
 fi
 

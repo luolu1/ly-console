@@ -1,5 +1,14 @@
 # 发布记录
 
+## v2.1.9
+
+Release date: 2026-12-05
+
+#### Fixed
+
+- Storage pool initialization failed with `创建系统用户 admin 失败: exit status 9: useradd: group admin exists`. The backend now reuses an existing same-name group (`-g <name>`) when present, otherwise creates the user group explicitly (`-U`), and retries once if the group appears concurrently.
+- The same class of bug was fixed in the VM-clone path that creates guest users.
+
 ## v2.1.8
 
 Release date: 2026-12-05
