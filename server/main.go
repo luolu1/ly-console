@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -166,11 +165,7 @@ func main() {
 	r := router.Setup()
 
 	// 启动服务
-	listenHost := config.GlobalConfig.ListenHost
-	if listenHost == "0.0.0.0" || listenHost == "::" {
-		listenHost = ""
-	}
-	addr := net.JoinHostPort(listenHost, strconv.Itoa(config.GlobalConfig.Port))
+	addr := fmt.Sprintf(":%d", config.GlobalConfig.Port)
 	logger.App.Info("QVMConsole 服务启动", "addr", addr)
 	// 直通设备扫描较慢，服务开始监听后再后台预热，避免影响启动阶段其它初始化。
 	go service.WarmupPassthroughDeviceCache()

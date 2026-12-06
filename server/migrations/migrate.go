@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"log"
-	"os"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -36,11 +35,7 @@ func (QuotaTemplate) TableName() string {
 }
 
 func main() {
-	dbPath := os.Getenv("KVM_DB_PATH")
-	if dbPath == "" {
-		dbPath = "/opt/ly-cloud/data/ly-cloud.db"
-	}
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open("/opt/ly-console/data/ly-console.db"), &gorm.Config{})
 	if err != nil {
 		log.Fatal(err)
 	}

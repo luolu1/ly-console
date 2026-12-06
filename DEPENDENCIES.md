@@ -1,6 +1,6 @@
 # 开发环境依赖安装指南
 
-本文档说明如何安装 ly-cloud 开发所需的所有依赖。
+本文档说明如何安装 luycloud 开发所需的所有依赖。
 
 ## 环境要求
 
@@ -15,8 +15,7 @@
 | sqlite3 CLI | - | 管理脚本 qvmc-manage.sh 运行依赖 |
 | python3-bcrypt | - | 管理脚本密码哈希校验依赖 |
 
-**一键安装脚本 `install.sh` 会自动检测并安装上述编译与运行依赖。**
-部署环境无需安装 Go、Node.js 或 gcc：后端以静态链接的预编译包从 Releases 下载。
+**一键部署脚本 `luycloud-deploy.sh` 和更新脚本 `update.sh` 会自动检测并安装上述编译与运行依赖。**
 
 ## Windows 安装步骤
 
