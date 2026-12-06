@@ -162,10 +162,23 @@ func publishDownloadedDiskTemplate(username string, request imagedownload.Reques
 
 	_ = utils.RemoveFileImmutable(publishPath)
 	_ = os.Remove(publishPath)
-	if format == "qcow2" {
-		if err := os.Symlink(sourcePath, publishPath); err != nil {
-			logger.App.Warn("下载镜像发布失败：创建模板链接失败", "file", result.Filename, "error", err)
-			return
+	if format == "qcow2" || format == "" || format == "file" {
+		if format == "qcow2" {
+			// qcow2 直接做软链接，无需转换
+			if err := os.Symlink(sourcePath, publishPath); err != nil {
+				logger.App.Warn("下载镜像发布失败：创建模板链接失败", "file", result.Filename, "error", err)
+				return
+			}
+		} else {
+			// format 为空或 "file" 表示 qemu-img 无法从 JSON 中解析出具体格式，
+			// 尝试不带 -f 参数让 qemu-img 自动检测镜像格式（适用于 qcow2/vmdk/raw 等）。
+			convert := utils.ExecCommand("qemu-img", "convert", "-O", "qcow2", sourcePath, publishPath)
+			if convert.Error != nil {
+				logger.App.Warn("下载镜像发布失败：转换为 qcow2 失败，请确认文件是有效的虚拟机磁盘镜像", "file", result.Filename, "error", convert.Error)
+				_ = os.Remove(publishPath)
+				return
+			}
+			_ = os.Chmod(publishPath, 0644)
 		}
 	} else {
 		convert := utils.ExecCommand("qemu-img", "convert", "-f", format, "-O", "qcow2", sourcePath, publishPath)
