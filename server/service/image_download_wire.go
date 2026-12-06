@@ -115,9 +115,9 @@ func RegisterImageDownloadTaskHandler() {
 		if err != nil {
 			return "", err
 		}
-		if request.Category == "disk" {
-			publishDownloadedDiskTemplate(task.CreatedBy, request, result)
-		}
+		// 下载完成后，无论前端选择的类别如何，只要文件是有效的磁盘镜像格式，
+		// 就发布到模板目录，确保在创建 VM 时能看到下载的镜像模板。
+		publishDownloadedDiskTemplate(task.CreatedBy, request, result)
 		encoded, err := json.Marshal(result)
 		return string(encoded), err
 	})
@@ -128,7 +128,7 @@ func publishDownloadedDiskTemplate(username string, request imagedownload.Reques
 	if templateDir == "" {
 		return
 	}
-	sourcePath := filepath.Join(userStorageDir(username, "disk"), result.Filename)
+	sourcePath := filepath.Join(userStorageDir(username, request.Category), result.Filename)
 	if _, err := os.Stat(sourcePath); err != nil {
 		return
 	}
