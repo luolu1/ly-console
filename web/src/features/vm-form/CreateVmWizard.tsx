@@ -190,8 +190,6 @@ export default function CreateVmWizard({
       if (defaultTarget && !isEditMode) form.setField('storage_pool_id', defaultTarget.id)
       if (reg.enabled) {
         form.setField('switch_id', reg.dedicated_vpc_switch_id || null)
-        await options.loadTemplates(true)
-        if (generation !== opening.current) return
       } else {
         const { groups } = await options.loadVPCOptions()
         if (generation !== opening.current) return
@@ -200,8 +198,10 @@ export default function CreateVmWizard({
           form.setField('security_group_id', defaultGroup?.id || groups[0]?.id || null)
         }
       }
+      // 始终加载模板列表，确保创建页面的模板下拉框始终可见
+      await options.loadTemplates(true)
+      if (generation !== opening.current) return
       if ((initialMode === 'import' || initialMode === 'appliance') && !reg.enabled) void options.loadDiskFiles()
-      if (initialMode === 'template' && !reg.enabled) await options.loadTemplates(true)
       if (generation !== opening.current) return
 
       if (isEditMode && initialFormState && Object.keys(initialFormState).length > 0) {
