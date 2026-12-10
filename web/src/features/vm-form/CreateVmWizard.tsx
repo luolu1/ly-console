@@ -54,6 +54,7 @@ import AdvancedSection from './sections/AdvancedSection'
 import PassthroughSection from './sections/PassthroughSection'
 import ConfirmSection from './sections/ConfirmSection'
 import ConfigurationTemplateSection from './sections/ConfigurationTemplateSection'
+import ImportStorageSection from './sections/ImportStorageSection'
 import './vm-form.css'
 
 /** 轻量云登记草稿（用户管理页登记服务器时回传） */
@@ -310,6 +311,7 @@ export default function CreateVmWizard({
     const selectedTemplate = options.templates.find((t) => t.name === form.form.template) || null
     form.onCreateModeChange(mode, selectedTemplate)
     if (mode === 'template') void options.loadTemplates(true)
+    if (mode === 'import') void options.loadDiskFiles()
     setStep((s) => Math.min(s + 1, maxStep))
   }
 
@@ -558,6 +560,7 @@ export default function CreateVmWizard({
             <BasicInfoSection />
             {form.isTemplateSourceMode && <TemplateSection />}
             {form.form.create_mode === 'iso' && <IsoStorageSection />}
+            {form.form.create_mode === 'import' && <ImportStorageSection />}
           </>
         )
       case 'hardware':

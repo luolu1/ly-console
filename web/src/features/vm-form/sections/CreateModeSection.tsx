@@ -1,8 +1,8 @@
 /**
  * 创建方式选择分区（向导第 1 步）
- * ISO 镜像安装 / 磁盘镜像克隆两卡片选择。
+ * ISO 镜像安装 / 磁盘镜像克隆 / 导入磁盘镜像卡片选择。
  */
-import { IconCopy, IconDisc } from '@douyinfe/semi-icons'
+import { IconCopy, IconDisc, IconUpload } from '@douyinfe/semi-icons'
 import { useVmFormScope } from '../scopeContext'
 import type { VmCreateMode } from '../types'
 
@@ -18,6 +18,12 @@ const MODE_CARDS: { mode: VmCreateMode; icon: React.ReactNode; title: string; de
     icon: <IconCopy size="extra-large" />,
     title: '磁盘镜像克隆',
     desc: '基于磁盘镜像快速克隆，适合批量部署',
+  },
+  {
+    mode: 'import',
+    icon: <IconUpload size="extra-large" />,
+    title: '导入磁盘镜像',
+    desc: '从已上传的磁盘镜像导入，适合现成系统盘（img/qcow2）',
   },
 ]
 
