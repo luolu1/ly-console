@@ -38,6 +38,90 @@
 
 配置模板不等于系统盘，也不证明镜像可以启动。安装介质、引导方式、驱动和镜像来源仍需由操作者核对。配置模板是管理员接口：管理员 ISO/磁盘创建要求模板加镜像，普通用户保留其原有受权限约束的创建流程，不访问管理员模板中的敏感设置。
 
+## 一键安装（交互式）
+
+在目标 KVM 宿主机上以 root 运行：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/luolu1/ly-console/main/install.sh | sudo bash
+```
+
+脚本会进入交互式安装向导：
+
+```text
+╔══════════════════════════════════════════════════╗
+║        ly-cloud 安装向导                         ║
+╚══════════════════════════════════════════════════╝
+  1. 安装
+  2. 更新
+  3. 卸载
+
+监听地址 [0.0.0.0 = 全部网卡]:
+面板端口 [8080]:
+允许公网访问（非局域网可直接打开面板）? [Y/n]:
+```
+
+交互设置：
+
+- **监听地址**：默认 `0.0.0.0`（全部网卡），可填指定 IPv4/IPv6 地址；填 `127.0.0.1` 仅本机访问。
+- **面板端口**：默认 `8080`，被占用时会提示重输；非交互安装时自动避让到下一个空闲端口。
+- **公网访问**：默认开启（`Y`），允许非局域网地址打开面板；选 `n` 则仅局域网可访问，可后续在面板或 `ly-cloud-manage` 中开启。
+
+安装脚本自动完成：
+
+1. **识别系统**：判断 `apt` / `dnf` / `yum` 包管理器与 CPU 架构（`x86_64` / `aarch64`）。
+2. **安装宿主依赖**：KVM、libvirt、QEMU、Open vSwitch、dnsmasq、libguestfs、nftables、sqlite3 等。
+3. **下载预编译包**：从本仓库 Releases 拉取对应架构的静态二进制包，无需在服务器上编译。
+4. **生成配置**：生成随机管理员密码与 JWT / 加密密钥，写入权限 `600` 的 `.env`。
+5. **创建目录**：安装目录、配置目录、OVS 目录及 `/var/lib/libvirt/images/templates` 模板目录。
+6. **注册并启动服务**：创建 `ly-cloud.service` 并设为开机自启。
+7. **健康检查**：轮询版本接口，确认服务可用后输出访问地址与管理员密码。
+
+安装完成后终端打印：
+
+```text
+════════════════════════════════════════════════
+ly-cloud 安装完成
+════════════════════════════════════════════════
+  监听地址:  0.0.0.0:8080
+  访问地址:  http://<你的服务器IP>:8080
+  公网访问:  已开启
+  安装目录:  /opt/ly-cloud
+  配置文件:  /opt/ly-cloud/.env
+  数据库:    /opt/ly-cloud/data/ly-cloud.db
+
+  初始管理员账号
+    用户名:  admin
+    密码:    <随机生成的强密码>
+  首次登录后请立即修改密码
+```
+
+### 非交互参数
+
+```bash
+# 指定版本
+curl -fsSL https://raw.githubusercontent.com/luolu1/ly-console/main/install.sh | sudo bash -s -- --version v2.0.0
+
+# 指定监听地址 / 端口 / 关闭公网访问（安装或更新时生效）
+curl -fsSL https://raw.githubusercontent.com/luolu1/ly-console/main/install.sh | sudo bash -s -- --install --host 0.0.0.0 --port 9090
+curl -fsSL https://raw.githubusercontent.com/luolu1/ly-console/main/install.sh | sudo bash -s -- --update --port 9090 --no-public-access
+
+# 已下载脚本时
+sudo bash install.sh --install      # 安装
+sudo bash install.sh --update       # 更新到最新版本
+sudo bash install.sh --uninstall    # 卸载（保留数据）
+sudo bash install.sh --help         # 查看全部参数
+```
+
+### 管理命令
+
+安装后可用 `ly-cloud-manage`（或 `sudo bash /opt/ly-cloud/qvmc-manage.sh`）进行：
+
+- 重置默认管理员密码（清除 TOTP/邮箱绑定）
+- 修改管理员密码（保留 TOTP/邮箱绑定）
+- 修改服务端口（自动更新 UFW 规则）
+- 开启 / 关闭公网访问（开启时检查管理员 2FA）
+
 ## 目录与交付边界
 
 ```text
