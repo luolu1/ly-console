@@ -19,6 +19,28 @@
 
 set -Eeuo pipefail
 
+# 管道运行（curl | bash）时 stdin 被管道占用；
+# 交互输入统一从 /dev/tty 读取，bash 仍从原 stdin 继续读取脚本本身。
+# -r 只测权限位，无控制终端时也会通过，因此用实际打开验证一次。
+TTY_OPEN_OK=0
+if [[ ! -t 0 ]]; then
+    if { exec 3< /dev/tty; } 2>/dev/null; then
+        TTY_OPEN_OK=1
+        exec 3<&-
+    fi
+fi
+interactive_ok() {
+    [[ -t 0 ]] || [[ "$TTY_OPEN_OK" = 1 ]]
+}
+ask() {
+    local prompt="$1" var="$2"
+    if [[ "$TTY_OPEN_OK" = 1 ]]; then
+        read -rp "$prompt" "$var" < /dev/tty
+    else
+        read -rp "$prompt" "$var"
+    fi
+}
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; NC='\033[0m'
 info()    { echo -e "${GREEN}[INFO]${NC} $1"; }
 warn()    { echo -e "${YELLOW}[WARN]${NC} $1"; }
@@ -426,7 +448,7 @@ cleanup_legacy_service() {
 
     warn "发现旧服务单元: ${legacy_unit}（若其指向已迁移目录，保留会导致重复后端）"
 
-    if [[ ! -t 0 ]]; then
+    if ! interactive_ok; then
         warn "非交互环境，跳过自动移除；请手动确认后执行:
   systemctl disable --now ${LEGACY_SERVICE_NAME}
   rm -f ${legacy_unit} && systemctl daemon-reload"
@@ -434,7 +456,7 @@ cleanup_legacy_service() {
     fi
 
     local ans=""
-    read -rp "移除旧服务单元 ${legacy_unit}? [y/N]: " ans || ans=""
+    ask "移除旧服务单元 ${legacy_unit}? [y/N]: " ans || ans=""
     [[ "$ans" =~ ^[Yy]$ ]] || {
         warn "已保留旧单元；请确认它不会与 ${SERVICE_NAME} 同时启动"
         return 0
@@ -584,14 +606,14 @@ choose_listen_host() {
         info "使用指定监听地址: ${CHOSEN_HOST}"
         return 0
     fi
-    if [[ ! -t 0 ]]; then
+    if ! interactive_ok; then
         CHOSEN_HOST="0.0.0.0"
         return 0
     fi
     local host=""
     while [[ -z "$host" ]]; do
         local input
-        read -rp "监听地址 [0.0.0.0 = 全部网卡]: " input || true
+        ask "监听地址 [0.0.0.0 = 全部网卡]: " input || true
         input="$(printf '%s' "$input" | tr -d '[:space:]')"
         host="${input:-0.0.0.0}"
         if ! valid_listen_host "$host"; then
@@ -615,7 +637,7 @@ choose_port() {
         return 0
     fi
 
-    if [[ ! -t 0 ]]; then
+    if ! interactive_ok; then
         local p="$DEFAULT_PORT"
         while port_in_use "$p" "$host" && (( p < 65535 )); do
             warn "端口 ${p} 已被占用，尝试 $((p + 1))"
@@ -632,7 +654,7 @@ choose_port() {
     local port=""
     while [[ -z "$port" ]]; do
         local input
-        read -rp "面板端口 [${DEFAULT_PORT}]: " input || true
+        ask "面板端口 [${DEFAULT_PORT}]: " input || true
         input="${input:-$DEFAULT_PORT}"
         if ! valid_port "$input"; then
             warn "端口非法，请输入 1-65535"
@@ -653,12 +675,12 @@ choose_public_access() {
             PUBLIC_ACCESS="$CLI_PUBLIC_ACCESS"
             return 0 ;;
     esac
-    if [[ ! -t 0 ]]; then
+    if ! interactive_ok; then
         PUBLIC_ACCESS="true"
         return 0
     fi
     local input
-    read -rp "允许公网访问（非局域网可直接打开面板）? [Y/n]: " input || true
+    ask "允许公网访问（非局域网可直接打开面板）? [Y/n]: " input || true
     case "$input" in
         n|N) PUBLIC_ACCESS="false" ;;
         *) PUBLIC_ACCESS="true" ;;
@@ -813,13 +835,13 @@ migrate_legacy_install() {
     warn "同名宿主上不允许同时运行两个后端实例（会重复恢复网桥/VPC/NAT）"
 
     if systemctl is-active --quiet "$legacy_service" 2>/dev/null; then
-        if [[ ! -t 0 ]]; then
+        if ! interactive_ok; then
             die "旧服务 ${legacy_service} 正在运行，非交互模式不自动停止。请先手动执行:
   systemctl disable --now ${legacy_service}
 然后重新运行本脚本"
         fi
         local ans=""
-        read -rp "需先停止旧服务 ${legacy_service} 才能迁移，继续? [y/N]: " ans || ans=""
+        ask "需先停止旧服务 ${legacy_service} 才能迁移，继续? [y/N]: " ans || ans=""
         [[ "$ans" =~ ^[Yy]$ ]] || die "已取消；旧服务仍在运行，未做任何改动"
         info "停止旧服务: ${legacy_service}"
         systemctl stop "$legacy_service" || die "停止旧服务失败，请手动处理后重试"
@@ -889,7 +911,7 @@ do_install() {
     if [[ -f "$ENV_FILE" ]]; then
         warn "检测到已安装实例: ${ENV_FILE}"
         local ans
-        read -rp "继续将覆盖程序文件（保留数据库与配置）? [y/N]: " ans || true
+        ask "继续将覆盖程序文件（保留数据库与配置）? [y/N]: " ans || true
         [[ "$ans" =~ ^[Yy]$ ]] || die "已取消"
     fi
 
@@ -938,7 +960,7 @@ do_uninstall() {
     check_root
     warn "即将卸载 ly-cloud"
     local ans
-    read -rp "确认卸载? 数据库与配置将保留。 [y/N]: " ans || true
+    ask "确认卸载? 数据库与配置将保留。 [y/N]: " ans || true
     [[ "$ans" =~ ^[Yy]$ ]] || die "已取消"
     systemctl stop "$SERVICE_NAME" 2>/dev/null || true
     systemctl disable "$SERVICE_NAME" 2>/dev/null || true
@@ -982,7 +1004,7 @@ main() {
         echo "  3. 卸载"
         echo ""
         local c
-        read -rp "请选择 [1]: " c || true
+        ask "请选择 [1]: " c || true
         case "${c:-1}" in
             1) MODE="install" ;;
             2) MODE="update" ;;
